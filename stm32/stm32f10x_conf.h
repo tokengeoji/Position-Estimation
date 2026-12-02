@@ -51,14 +51,13 @@
 
 /************************************* EXTI ***********************************/
 //#define _EXTI
+
 /************************************* FLASH and Option Bytes *****************/
 #define _FLASH
 /* Uncomment the line below to enable FLASH program/erase/protections functions,
    otherwise only FLASH configuration (latency, prefetch, half cycle) functions
    are enabled */
-#if !CENTER_ONLY && !BENCH_CHECK
-#define _FLASH_PROG
-#endif
+/* #define _FLASH_PROG */
 
 /************************************* GPIO ***********************************/
 #define _GPIO
@@ -95,21 +94,23 @@
 //#define _SPI2
 
 /************************************* SysTick ********************************/
-//#define _SysTick
+#define _SysTick
 
 /************************************* TIM1 ***********************************/
 #define _TIM1
+
 /************************************* TIM ************************************/
 #define _TIM
 #define _TIM2
 #define _TIM3
-//#define _TIM4
+#define _TIM4
 
 /************************************* USART **********************************/
 #define _USART
-//#define _USART1
+#define _USART1
 //#define _USART2
 #define _USART3
+
 /************************************* WWDG ***********************************/
 //#define _WWDG
 

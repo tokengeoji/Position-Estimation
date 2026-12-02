@@ -1,7 +1,5 @@
 # IAR Embedded Workbench intermediates and machine-specific settings
 EMB_FLASH/
-ALIGN_CENTER/
-BENCH_CHECK/
 settings/
 *.dep
 *.ewt
@@ -20,4 +18,4 @@ build/
 .vs/
 .vscode/
 Thumbs.db
-__pycache__/
+/esp32/ArduinoIDE/

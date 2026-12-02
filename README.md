@@ -1,126 +1,93 @@
-# 서보 회전식 초음파 탐지기
+# SAVE · 위험구역 작업자 추적 관제실 v6
 
-STM32는 서보 위의 HC-SR04P를 정면에 두고 대기한다. 모형에 센서를 고정하고 **실습판 키패드 1(K1)·2(K2)·3(K3)** 중 해당 키를 누르면 서보가 한 번 좌우를 탐색한다. PC에는 각도별 반사점이 실시간으로 쌓인다. 스캔 중 **30 cm 이내**에서 반사를 받으면 피에조가 울리고 **35 cm 이상**이거나 무응답이면 멎는다. 한 번의 탐색이 끝나면 서보가 정면으로 돌아오고 피에조가 멎는다.
+**개발·배포 브랜치는 `dev`다.** [위치 추적용 STM32 DFU](firmware/SAVE_v6_tracking.dfu) · [ESP32 ControlRoom](esp32/README.md) · [두 보드 결선 사진과 핀 표](docs/하드웨어_연결.md)
 
-[90° 정렬용 DFU 다운로드](https://github.com/tokengeoji/mcu/raw/refs/heads/dev/firmware/SweepCenter.dfu) · [스캔용 DFU 다운로드](https://github.com/tokengeoji/mcu/raw/refs/heads/dev/firmware/SweepScan.dfu) · [IAR 프로젝트](stm32/SweepScan.eww) · [팀 노션의 설계 원문](https://app.notion.com/p/4253c6661b7d8149a666e968a2ce0bc0)
+STM32를 메인 제어기로, ESP32-L을 e-Ink 표시 전용으로 사용하는 기존 SAVE 프로젝트를 이어서 진행한다. 작업 기준은 루트의 [`stm32/`](stm32/), [`esp32/`](esp32/), [`docs/`](docs/)다.
 
-## PC에서 실시간 지도 보기
+STM32가 S1~S4의 초음파 거리로 복도에 놓인 5 × 5 cm 표적 하나의 위치를 계산하고, UART로 ESP32-L에 보낸다. ESP32-L은 첫 유효 좌표를 받으면 고정 지도에서 자동으로 추적을 시작한다. 검은 점이 현재 위치다. 신호를 잃으면 점을 숨기고 마지막 좌표를 LAST SEEN으로 표시한다. S5는 위험 지점의 접근을 감지해 피에조를 울린다.
 
-`C:\mcu_project\project`에서 `.\pc_mapper\start-mapper.cmd`를 실행한다. PC 지도에서 **연결** 메뉴의 UART 포트를 선택한다. 포트가 하나면 자동 연결된다. 모형에서 먼저 측정할 곳에 센서를 놓고 실습판에서 해당 숫자를 누른다. 같은 위치를 다시 측정하면 완료 시 그 지점의 기록이 갱신된다. [PC 지도 실행·배치 안내](pc_mapper/README.md) · [키패드 배선도](docs/keypad-wiring.svg)
+처음 조립할 때는 프로젝트 압축을 모두 풀고 [처음부터 따라 하기](docs/처음부터_따라하기.html)를 브라우저로 연다. 브레드보드 구멍과 모듈 단자 위치, 빌드와 다운로드 순서, 터미널에서 확인할 응답을 그림과 함께 볼 수 있다.
+
+[센서·보드 핀 연결과 하드웨어 도면](docs/하드웨어_연결.md) · [진행 현황과 실물 시험 TODO](docs/프로젝트_진행현황.md) · [팀 배선계획과 동작 미리보기](docs/2조_위험구역_관제실_흐름_배선계획.html)
+
+**최종 제작도 v6:** [55×40 cm 외벽 밀착·중앙 폐쇄 3D 조립도, 평면도, 재단도](docs/foam-v6.md) · [TODO 및 실물 검증 순서](TODO.md).
+
+**최종 e-Ink 지도:** [v6 800×480 흑백 지도와 좌표](docs/epaper-map-v6.md) (새 지도 실물 재시험 필요).
+
+**전자종이 확정본**은 사용자가 실물에서 깨끗하고 선명한 표시를 확인한 7.5인치 흑백 버전이다. [화면·실물 로그](docs/epaper-monochrome-fix.md) · [부품·라이브러리·빌드 버전](docs/esp32-eink-versions.md)
+
+## 빌드와 초기 설정
+
+다른 Windows PC에서는 프로젝트 전체를 새 폴더에 내려받아 압축을 푼 뒤 `stm32/Getting_start.eww`를 연다. 저장소의 `.gitattributes`가 STM32의 C·헤더·어셈블리·IAR 설정 파일을 Windows 개행(CRLF)으로 지정한다. 이전 소스 ZIP을 풀어 사용하던 경우 새 폴더에서 시작하고, 보정한 `site_profile.h` 값이 있으면 옮긴다. STM32는 수업용 IAR EWARM, ESP32는 Arduino IDE 2와 Espressif의 esp32 보드 패키지 3.3.12을 사용한다. [IAR 편집기 개행 설정](https://docs.iar.com/ewarm/10.1x/en/ide-project-management-and-building/the-development-environment/reference-information-on-the-ide/editor-options.html) · [Git 개행 설정](https://git-scm.com/docs/gitattributes#_eol)
+
+| 대상 | 프로젝트 | 시작 방법 |
+| --- | --- | --- |
+| 한백전자 HBE-MCU-MULTI · STM32F103RBT6 | [IAR 워크스페이스](stm32/Getting_start.eww) | 실습 환경인 IAR Embedded Workbench for Arm에서 `EMB_FLASH`를 선택하고 **Project → Rebuild All**을 실행한다. |
+| Good Display ESP32-L · ESP32-S 모듈 | [전자종이 프로젝트](esp32/) | Arduino IDE에서 준비된 `ControlRoom.ino`를 열고 **ESP32 Dev Module**과 실제 USB 포트를 선택한 뒤 **검증(✓)**과 **업로드(→)**를 차례로 누른다. |
+
+STM32는 실습 예제에 동봉된 **STM32F10x Firmware Library V1.0**을 사용한다. 시작 코드, 클록, 인터럽트 벡터, 링커는 키트의 DFU 부트로더 영역을 보존한다. 새 HEX 파일은 `stm32/EMB_FLASH/Exe/Getting_start.hex`에 생성된다. 수업에서 사용하는 DFU File Manager로 HEX를 DFU로 변환하고, 보드를 PROG 모드에 넣은 뒤 DfuSe Demo에서 애플리케이션을 내려받을 수 있다.
+
+**STM32 업로드** · DfuSe Demo에서 [위치 추적용 SAVE_v6_tracking.dfu](firmware/SAVE_v6_tracking.dfu)를 선택해 Upgrade한 뒤 PROG를 놓고 RESET을 누른다. 위치 추적판과 [예전 센서 단독 시험판](https://github.com/tokengeoji/mcu/releases/tag/piezo-check-v1)을 파일명으로 구분한다. **ESP32 업로드** · 저장소의 `esp32` 폴더에서 `.\build.ps1 -PrepareIde`를 실행한다. 출력된 `ControlRoom.ino`를 Arduino IDE에서 열고 ESP32 Dev Module과 USB-C 연결 시 나타나는 CH340 포트를 선택한다. [ESP32 업로드 순서](esp32/README.md)
+
+**첫 위치 확인** · v6 도면대로 센서를 고정하고 5 × 5 cm 표적의 평평한 면을 S1 정면 약 105 mm에 둔다. 키트 UART(9600 8N1)에 `RAW`를 보내 첫 거리 열을 확인한다. 다른 복도에 표적이 없으면 ESP32 USB(115200)에 보낸 `?`에서 `corridor=1`, `x_mm` 약 400, `y_mm=90`, `current=1`이 나오고 e-Ink에 검은 점이 표시된다. PC를 연결하지 않아도 추적한다. PA6에 키트 PIEZO를 연결하면 키패드 1~5를 누르고 있는 동안 해당 센서의 유효 ECHO마다 확인음이 난다.
 
 ## 배선
 
-**SG90 서보의 세 가닥**은 전원을 끄고 아래 표대로 연결한다. [SG90 선 색상 배선 사양](https://tams.informatik.uni-hamburg.de/lehre/2019ss/vorlesung/es/doc/sg90.pdf)
+보드의 핀 인쇄를 기준으로 연결한다. 두 제어 보드는 GND를 공유한다. STM32·ESP32 사이의 신호는 3.3 V TTL이며 보드별 전원 출력은 따로 둔다.
 
-| 서보 선 색 | 역할 | 이 키트에서 연결할 곳 |
+ESP32 단독으로 고정 지도를 확인할 수 있다. v6 입구 아래 `START`에는 검은 테두리와 검은 중심을 가진 출발점, 위험구역에는 검은 점선이 보인다. ESP32 USB에서 115200 baud로 `?`를 보내면 이 부팅의 완료 횟수와 유지 기록(`retained`)이 나온다. 첫 표시 뒤에는 `1`과 `retained=1`, 저장된 지도를 유지한 재부팅 뒤에는 `0`과 `retained=1`이 정상이다. 패널을 교체했거나 기존 그림을 덮어쓰려면 `H`를 보낸다. [배선 사진과 화면 진단](docs/처음부터_따라하기.html#blank-display) · [실물 검증 로그](docs/epaper-monochrome-fix.md)
+
+ESP32-L은 부품 면의 USB-C 단자를 위로 둔다. 양방향 결선용 점퍼 3개는 모두 오른쪽 빨간 버튼 아래의 노란 **커넥터 P6**에 꽂는다. 위에서 첫째가 `SCL`, 둘째가 `SDA`, 셋째가 `3V3`(비움), 넷째가 `GND`다. 왼쪽의 노란 8구 **커넥터 P9**는 이번 UART 연결에서 비워 둔다. [실물 사진으로 위치 찾기](docs/esp32-connectors.png)
+
+**위치 전송에 필요한 두 선**은 STM32 PB10 → P6 둘째(SDA), STM32 GND ↔ P6 넷째(GND)다. P6 첫째(SCL) → STM32 PB11까지 연결하면 ESP32의 `READY`·`ERROR` 응답도 받는다. P6 셋째(3V3)는 비워 두고 ESP32-L은 USB-C로 전원을 공급한다. 키트의 PC용 UART는 거리 조회와 관제 명령에 쓴다.
+
+| 장치 | STM32F103RBT6 | 반대편 |
 | --- | --- | --- |
-| **갈색** | GND (−) | 브레드보드 공통 GND 레일. **서보 전원 −**와 **STM32 J5 4번**도 이 레일에 연결 |
-| **빨간색** | VCC (+) | **서보용 별도 정격 전원 +**. 센서용 3.3 V 레일과 분리 |
-| **주황색** | 제어 신호 (PWM) | **STM32 PA8** · J3 왼쪽 열 (1-L) |
+| 하이퍼터미널 | PA9 USART1_TX / PA10 USART1_RX | 실습 키트 UART 모듈 TX0 / RX0. USB 직렬 포트를 PC에 연결 |
+| 전자종이로 전송 | PB10 USART3_TX | 커넥터 P6 위에서 둘째 **SDA** (9번 핀, GPIO21 / UART2 RX) |
+| 전자종이에서 수신 | PB11 USART3_RX | 커넥터 P6 위에서 첫째 **SCL** (10번 핀, GPIO22 / UART2 TX) |
+| 보드 간 기준 전위 | GND | 커넥터 P6 위에서 넷째 **GND** (7번 핀) |
+| 복도 센서 S1…S4 | TRIG PC8, PC9, PC10, PC11 순서 / ECHO PA0, PA1, PA2, PA3 순서 | 각 센서의 TRIG / ECHO. ECHO는 TIM2_CH1…4 |
+| 위험지점 S5 | TRIG PC12 / ECHO PB6 | S5 TRIG / ECHO. PB6은 TIM4_CH1 |
+| LED A / B | PA4 / PA5 | 실습 키트 LED0 / LED1 |
+| 위험 경보와 센서 확인음 | PA6 TIM3_CH1 | 키트 PIEZO 입력 |
+| 문 | PA8 TIM1_CH1 | SG90 신호선. 서보 전원은 정격에 맞는 전원 레일에서 공급하고 GND 공유 |
+| 4×3 키패드 | 열 PC0…PC2 / 행 PC3…PC6 | 숫자 0은 PC6 행과 PC1 열 |
 
-그림의 화살표는 신호 방향이다. [전체 배선도](docs/wiring.svg) · [부저 점퍼 위치](docs/buzzer-wiring.svg) · [소켓·브레드보드 확대도](docs/socket-guide.svg) · [인쇄용 배선도 PDF](docs/wiring.pdf)
+센서 전원과 ECHO의 실제 HIGH 전압은 연결 전에 확인한다. 특히 PA0…PA3은 STM32F103RB 데이터시트에서 5 V 허용 핀으로 지정되지 않는다. 5 V ECHO가 나오는 모듈은 레벨을 변환한 뒤 연결한다. [ST 데이터시트의 핀 정의](https://www.st.com/resource/en/datasheet/stm32f103rb.pdf)
 
-![서보 위 센서 장착, STM32 신호 방향, 개별 전원과 공통 접지](docs/wiring.svg)
+실물 구성은 **GooDisplay ESP32-L · DESPI-C02 · Seeed SKU 104990861**이다. 지급품의 상자 SKU와 제조사 자료로 확인한 패널은 **T075A04**(UC8179, 800×480 흑백)다. 어댑터 P2와 기판 P5는 `3.3V / GND / SDI / SCK / CS / D/C / RES / BUSY` 표기를 맞춰 결합한다. 작은 DESPI-C02의 P3 RESE는 **0.47 Ω**다. [ESP32-L 회로도](https://www.good-display.com/companyfile/909.html) · [Seeed 제품 사양](https://www.seeedstudio.com/7-5-Monochrome-ePaper-Display-with-800x480-Pixels-p-5788.html) · [패널 데이터시트](https://files.seeedstudio.com/wiki/Other_Display/750-epaper/7.5_inch_Monochrome_ePaper_Display_Datasheet.pdf)
 
-| STM32 또는 전원 쪽 | 연결할 단자 | 역할 |
-| --- | --- | --- |
-| PC8 · J4 왼쪽 열 | HC-SR04P TRIG | STM32가 12 µs 측정 시작 펄스 출력 |
-| PA0 · J3 왼쪽 열 | HC-SR04P ECHO | 센서가 보낸 펄스 폭을 TIM2로 측정 |
-| PA8 · J3 왼쪽 열 | SG90 주황색 (Signal) | TIM1이 20 ms 주기로 서보 위치 명령 |
-| PA6 · J3 왼쪽 열 | AUDIO MODULE의 PIEZO 입력 | 점퍼 1가닥. TIM3_CH1에서 감지 중 약 1,024 Hz 출력 |
-| 센서용 3.3 V 정전압 전원 + | HC-SR04P VCC | 3.3 V 구동형 센서 기준 |
-| 서보용 별도 정격 전원 + | SG90 빨간색 (VCC) | 지급품 정격과 구동 전류에 맞춰 공급 |
-| STM32 J5 4번 GND | SG90 갈색 (GND), 센서 GND, 두 전원 음극 | 브레드보드의 같은 접지 레일로 연결 |
-| PB10 · J3 오른쪽 열 (선택) | 키트 UART 모듈 **TX0** | PC로 측정 로그 전송. 일반 3.3 V USB–TTL 어댑터는 RX와 공통 GND 사용 |
+## 관제 명령과 데이터
 
-빨간 RESET 버튼을 오른쪽 아래에 두고 J3·J4 소켓의 기판 인쇄를 읽는다. 두 외부 전원의 양극은 분리한다. 센서 ECHO의 HIGH가 3.3 V인지 확인한 뒤 PA0에 연결한다. 5 V 출력형은 레벨 변환이 필요하다. TowerPro SG90 Digital의 공칭 전압은 4.8 V다. [STM32 데이터시트](https://www.st.com/resource/en/datasheet/stm32f103rb.pdf) · [SG90 제조사 사양](https://towerpro.com.tw/product/sg90-7/)
+PC는 **9600 baud, 8N1, 흐름 제어 없음**으로 연결한다. 명령은 대문자 ASCII 한 줄이다. CR, LF 또는 CRLF로 끝낸다.
 
-![보드 소켓 방향, J5 4번과 브레드보드 하나에 센서를 꽂는 위치](docs/socket-guide.svg)
+| 입력 | LED A | LED B | 효과 |
+| --- | --- | --- | --- |
+| `SAFE` | 켜짐 | 꺼짐 | 양호 |
+| `CAUTION` | 점멸 | 꺼짐 | 경계 |
+| `DANGER` | 점멸 | 점멸 | 위험 |
+| `ARRIVED` | 켜짐 | 켜짐 | 관제자가 도착을 확인. 이후 키패드 0을 새로 누르면 보정된 서보로 문을 한 번 연다. |
+| `RAW` | 유지 | 유지 | `R,S1,S2,S3,S4,S5` 순서로 측정 거리(mm)를 읽는다. 미측정·시간 초과는 -1이다. |
 
-### 키패드 1·2·3 배선
+점멸의 시작 설정은 500 ms 켜짐 / 500 ms 꺼짐이다. S5가 설정된 횟수만큼 접근을 검출하면 경보를 켜고, 해제 거리까지 이탈했을 때 끈다. 경보 중 유효한 ECHO를 잃으면 경보를 유지하고 `ACTIVE_FAULT`를 보낸다. 자동 닫힘 시각은 정하지 않았다. 문 보정 후 다음 시연은 보드 리셋 시의 닫힘 위치에서 시작한다.
 
-전원을 끄고 **HBE KEYPAD MODULE** 앞면의 J1에 아래 네 가닥을 연결한다. 한 실습판의 공통 접지를 기준으로 한다. 첫 행만 활성화하므로 다른 행에는 점퍼가 필요 없다. 교재 회로의 5 V 열 출력은 STM32의 5 V 허용 디지털 입력 PB12·PB13·PB14로 받는다. [STM32F103RB 데이터시트 표 5](https://www.st.com/resource/en/datasheet/stm32f103rb.pdf)
+보드 간 UART는 **115200 baud, 8N1**이다. STM32가 `P,seq,t_ms,corridor,x_mm,y_mm,valid`와 `S,command,alarm,door`를 CRLF로 끝내 송신한다. 구간은 1…4, 미확인 위치는 `corridor=0, x=0, y=0, valid=0`이다. 원점에서 오른쪽이 +x, 아래가 +y다. STM32는 화면의 갱신 완료를 기다리지 않는다.
 
-| 키패드 J1 앞면 | 연결할 곳 | 역할 |
-| --- | --- | --- |
-| J1-7 · R0 | 실습판에서 +5 V로 확인한 전원 단자 | 키 1·2·3이 있는 첫 행 활성화 |
-| J1-1 · C0 | STM32 J3 오른쪽 열 PB12 | 1 → K1 |
-| J1-3 · C1 | STM32 J3 오른쪽 열 PB13 | 2 → K2 |
-| J1-5 · C2 | STM32 J3 오른쪽 열 PB14 | 3 → K3 |
+## 모형 보정과 실물 확인 순서
 
-![키패드 앞면의 J1 네 핀과 STM32 J3의 PB12·PB13·PB14 배선](docs/keypad-wiring.svg)
+1. 수신된 `RAW` 값과 줄자로 잰 거리를 비교한다. 빈 복도의 배경 거리, 물체가 있을 때 판별 가능한 거리 차이, 다섯 센서의 공통 유효 범위를 기록한다.
+2. 기본 펌웨어의 센서 원점과 축은 55 × 40 cm v6 제작도, 중심 보정은 50 mm 표적 기준이다. 실제 설치 편차는 빈 복도와 표적을 놓은 상태에서 측정한다. 선택 명령 `CAL EMPTY`는 닫힌 문과 빈 복도에서 S1~S4 배경 거리를 한 번에 보정하며 리셋하면 설계값으로 돌아간다. 인접한 두 센서가 같은 코너를 가리키면 한 위치로 합치고, 서로 맞지 않는 후보는 미확인으로 전송한다.
+3. S5 정면에서 90 mm 이하가 두 번 연속이면 접근 경보, 켜진 뒤 115 mm 이상이 두 번 연속이면 해제한다. 140 mm 폭 위험구역과 50 mm 표적을 기준으로 한 시작값이다. 실물에서 경보·해제·ECHO 끊김을 각각 확인한다.
+4. 서보에 문을 연결하기 전에 허용되는 닫힘·열림 펄스 폭을 확인한다. 값을 반영해 다시 빌드한 뒤 `ARRIVED`와 새 키패드 0 입력으로 모형 문이 한 번 열리는지 확인한다.
+5. 첫 위치 수신 후 전자종이에서 점이 이동하는지, 표적이 사라지거나 UART가 끊겼을 때 점이 지워지는지 확인한다. 수동 고정 화면은 `H`, 수동 추적은 `U`, 상태 조회는 `?`다.
 
-### 부저 점퍼 연결
+## 구현 근거
 
-전원을 끄고 **STM32의 J3 왼쪽 열 `PA6`**에서 **AUDIO MODULE의 `PIEZO`**까지 점퍼 한 가닥을 꽂는다. 오디오 모듈의 `HPhone`·`MIC` 잭이 오른쪽으로 보일 때, 가운데 둥근 부저 바로 아래의 긴 두 줄 헤더에서 `PIEZO` 인쇄를 찾는다. 두 모듈이 같은 실습판에 장착된 구성에서는 부저의 전원과 GND가 실습판을 통해 연결된다. 결선 근거는 실습 교재 《실험3-Timer_Counter_PWM》 41~43쪽이다.
+- **실습 환경과 SPL** — `C:\mcu`의 IAR 프로젝트, `System_func.*`, `stm32f10x_vector.c`, `STM32F10x_FLASH.icf`, ST 배포 헤더·소스를 기준으로 삼았다. 라이브러리 호출은 트리에 포함한 버전으로 컴파일한다. 타이머 입력 캡처와 USART 동작은 제조사 레퍼런스에 따른다. [ST RM0008](https://www.st.com/resource/en/reference_manual/cd00171190.pdf)
+- **장치별 동작** — 제공된 GPIO 입력·출력, PIEZO, 인터럽트, UART 및 모터 실습과 `2조_위험구역_관제실_흐름_배선계획.html`의 배선·추적·관제 절을 사용했다. 5개 센서의 순차 측정, 모형 좌표 추정, 관제 명령과 화면 처리는 이 과제를 위한 통합 코드다.
+- **전자종이** — Good Display의 ESP32-L·DESPI-C02와 GDEY075T7 흑백 예제를 기반으로 Seeed T075A04 패널을 구동한다. [ESP32-L 개발 키트](https://kr.good-display.com/news/193.html) · [Good Display ESP32 흑백 예제](https://github.com/gooddisplayshare/ESP32epdx/tree/d5ed3b777bedb9b407ccff09dc810a9248eb7926/examples/2-Colors%20%28BW%29/7.5/GDEY075T7)
 
-![MCU의 PA6에서 오디오 모듈 하단 PIEZO 입력으로 가는 점퍼 한 가닥](docs/buzzer-wiring.svg)
+## 보관 · 서보 회전식 초음파 탐지기
 
-## 처음 켤 때
-
-| 순서 | 할 일 | 통과 기준 |
-| --- | --- | --- |
-| 1. 서보 정렬 | 서보 몸체를 고정하고 혼을 분리한다. `firmware/SweepCenter.dfu`를 올리고 RESET을 누른다. | 축이 중앙 명령 위치에 머문다. 이미 중앙이면 움직임이 작을 수 있다. |
-| 2. 센서 장착 | 전원을 끄고 혼과 센서를 정면으로 고정한다. 센서 선 네 가닥에 회전 여유를 둔다. | 센서의 둥근 송수신부가 정면을 향하고 양 끝에서 전선이 당겨지지 않는다. |
-| 3. 모터 시험 | 새 `firmware/SweepScan.dfu`를 올리고 RESET한다. K1에 센서를 고정하고 키패드 **1**을 한 번 누른다. | 대기 중에는 정면 90°를 유지한다. 키를 누르면 0°로 이동해 **0° → 180°**를 5°씩 측정하고 정면 90°로 복귀한다. |
-| 4. 거리·부저 시험 | 넓고 평평한 판을 센서 정면 약 **20 cm**에 놓고 키를 누른다. 판을 **40 cm**로 옮겨 같은 키로 재측정한다. | 판을 향할 때 20 cm에서 소리가 나고 40 cm 또는 무반사에서 멎는다. |
-
-### 서보와 부저가 모두 조용할 때
-
-먼저 [부품별 진단용 SweepCheck.dfu](firmware/SweepCheck.dfu)를 사용한다. 이 파일은 기동 직후 **표적 없이도** 부저와 서보를 차례로 시험하고, 그다음 센서를 정면에 고정해 거리만 잰다.
-
-| RESET 후 관찰 순서 | 정상 동작 | 관찰 결과로 확인할 곳 |
-| --- | --- | --- |
-| 1 · 부저 | 1,024 Hz의 짧은 소리가 두 번 난다. | 서보는 움직이는데 시작음만 없으면 J3 `PA6`부터 오디오 모듈 `PIEZO`까지 점퍼 양 끝을 확인한다. |
-| 2 · 서보 | 60° → 120° → 90°를 명령하고 각 위치에서 약 1초 기다린다. | 시작음은 들리는데 축이 멈춰 있으면 주황색 선의 PA8, 빨간색·갈색 사이 서보 전압, 갈색과 키트의 공통 GND를 확인한다. |
-| 3 · 초음파 | 정면 90°에 고정된다. 판을 20 cm에 두면 부저가 켜지고 40 cm로 옮기면 꺼진다. | 두 시작음은 들렸는데 판에 반응하지 않으면 위 표의 PC8·PA0와 센서 전원을 확인한다. 선택형 UART의 마지막 값 `-1`은 무효 측정이다. |
-
-진단용에서 시작음과 서보 이동이 모두 없으면 DfuSe의 **Internal Flash** 전송·검증 결과를 확인한다. **PROG에서 손을 뗀 채 RESET**을 누른 후에도 장치가 계속 `STM Device in DFU Mode`로 보이면 PROG를 누르지 않고 키트 전원을 다시 켠다. 진단이 끝나면 [키패드용 SweepScan.dfu](firmware/SweepScan.dfu)를 올린다.
-
-### 왼쪽이 짧을 때 서보 끝각 맞추기
-
-정면과 양쪽 90°를 종이에 표시해 두고 **정면 → 짧은 펄스 끝 → 긴 펄스 끝** 세 위치를 직접 맞춘다. 기본 펄스는 기존 1,000/1,500/2,000 µs에서 **950/1,500/2,000 µs**로 바뀌었다. 짧은 펄스가 왼쪽인 장착을 기준으로 잡았다. 보정 중 실제로 어느 쪽으로 움직이는지 보고 부족한 쪽만 조절한다.
-
-1. 새 `SweepScan.dfu`와 PC 지도를 실행한다. **키패드 1과 3을 동시에 누른 채 RESET**을 눌렀다 놓고, GUI 하단에 `서보 90° 보정`이 보이면 키에서 손을 뗀다.
-2. 90° 단계에서 실제 정면을 확인한다. 이미 맞으면 **2**를 한 번 눌러 **0°** 단계로 간다. 각 단계에서 **1**은 펄스를 25 µs 줄이고 **3**은 25 µs 늘린다. 한 번씩 눌렀다 떼며 각도기 표시를 확인한다.
-3. 0° 단계가 실제 왼쪽이면 **1**을 한 번씩 눌러 정면에서 왼쪽 90° 표시에 맞춘다. 오른쪽이 이미 맞는 상태로 나오면 이 단계를 그대로 통과하고, 이어지는 180° 단계에서 **3**으로 왼쪽을 넓힌다. **2**는 현재 값을 확정하고 다음 단계로 넘어간다.
-4. 180° 단계에서 **2**를 누르면 정면으로 돌아가며 세 값을 저장한다. 다음 부팅부터 정상 스캔에 적용된다. 마지막 1 KiB 플래시 페이지에 달라진 값만 추가하며 최대 102회 저장한다. 저장 공간 부족·쓰기 실패 시 GUI에 이번 전원 주기에만 적용된다고 표시한다.
-
-센서선이 당기거나, 축이 더 움직이지 않는데 모터가 계속 웅거리면 즉시 직전 펄스로 되돌린다. 정렬과 간섭을 확인해도 실물 가동범위가 180°보다 작으면 양쪽 90°를 모두 얻으려면 180° 사양의 서보가 필요하다. [TowerPro의 SG90 가동범위 안내](https://towerpro.com.tw/product/sg90-7/)
-
-**키트에 DFU 올리기** · MCU 모듈의 USB를 PC에 연결한다. PROG를 누른 채 MCU 전원을 켜고, DfuSe Demo에서 인식된 키트와 파일 이름을 확인한다. **Choose → Upgrade**를 실행한 뒤 성공 표시를 확인하고 RESET을 누른다. 정렬용과 스캔용은 같은 애플리케이션 주소 `0x08003000`에 차례로 기록한다.
-
-**수치로 확인하기** · 키트 UART 모듈을 PC에 연결하고 해당 COM 포트를 **115200 baud, 8N1, 흐름 제어 없음**으로 연다. 스캔 모드에서 `SCAN,42,1,90,201`은 42번 측정, 감지 켜짐, 명령각 90°, 거리 201 mm라는 예시다. 마지막 값 `-1`은 유효한 반사가 없다는 뜻이다. 30 cm 초과~35 cm 미만에서는 직전 감지 상태를 유지한다. 고정된 물체라도 센서가 다른 방향을 보면 부저가 멎을 수 있다.
-
-| 관찰한 현상 | 먼저 확인할 곳 |
-| --- | --- |
-| 중앙에서 계속 멈춘다 | `SweepScan.dfu`로 부팅하면 중앙 대기가 정상이다. 키를 한 번 눌렀다 떼고, GUI 또는 UART에 `BEGIN,K1` 등이 오는지 확인한다. `READY`만 반복되면 R0 전압과 C0~C2 배선을 확인한다. |
-| 모터는 돌고 거리만 계속 `-1`이다 | PC8→TRIG, ECHO→PA0, 센서 전원과 공통 GND를 확인한 뒤 평평한 판을 센서 앞면과 나란히 둔다. |
-| 키를 누르면 초음파와 부저는 되는데 서보만 멈춰 있다 | 전원을 끄고 **빨간색 → 서보 전원 +**, **주황색 → PA8**, **갈색 → 공통 GND**를 확인한다. 전원을 다시 켜고 키를 눌러 스캔하는 동안 빨간색과 갈색 사이 전압이 지급품 정격인지 측정한다. |
-| 로그에서 감지가 1인데 조용하다 | PA6가 키트 PIEZO 입력에 꽂혀 있는지 확인한다. |
-| 모터가 움직일 때마다 보드가 재시작한다 | 서보 별도 전원의 전류 용량, 배선 중 전압 강하, 공통 GND를 확인한다. |
-
-## 빌드와 검증
-
-작업 경로는 `C:\mcu_project\project`, 개발 브랜치는 `dev`다. IAR에서 [SweepScan.eww](stm32/SweepScan.eww)를 열고 아래 구성을 선택한 뒤 **Project → Rebuild All**을 실행한다. 수업과 같은 **STM32F10x Firmware Library V1.0 (SPL)** 을 사용한다. 각도·대기시간·거리 기준은 [scan_config.h](stm32/scan_config.h)에 있다.
-
-| IAR 구성 | 결과 HEX | 동작 |
-| --- | --- | --- |
-| `ALIGN_CENTER` | `stm32/ALIGN_CENTER/Exe/SweepScan.hex` | `CENTER_ONLY=1`, 정렬 전용 |
-| `EMB_FLASH` | `stm32/EMB_FLASH/Exe/SweepScan.hex` | 키패드 단발 스캔, 서보 3점 보정, 거리·부저·UART 지도 출력 |
-| `BENCH_CHECK` | `stm32/BENCH_CHECK/Exe/SweepScan.hex` | 부저 두 번, 서보 세 위치, 정면 고정 거리 시험 |
-
-실습 PC의 PowerShell에서 진단용 HEX를 직접 빌드할 수도 있다.
-
-```powershell
-cd C:\mcu_project\project\stm32
-& 'C:\Program Files (x86)\IAR Systems\Embedded Workbench 5.0 Kickstart\common\bin\iarbuild.exe' .\SweepScan.ewp -build BENCH_CHECK
-```
-
-실물에는 이 HEX를 DFU로 변환해 올리거나, 같은 소스로 빌드한 `..\firmware\SweepCheck.dfu`를 선택한다. PowerShell 빌드와 IAR 시뮬레이터 실행은 키트 플래시에 기록하지 않는다.
-
-다시 빌드한 HEX는 수업용 DFU File Manager의 **S19 or Hex… → Generate**로 변환한다. 정렬·스캔·진단 세 구성 모두 IAR 클린 빌드에서 오류·경고 0건을 확인했다. 배포 DFU 세 파일의 주소별 데이터는 해당 HEX와 일치하며 ST DfuSe 라이브러리에서도 열렸다.
-
-PC에서 실제 펌웨어 루프에 모의 키 입력과 ECHO를 공급해 K2 → K1 → K3 → K1 네 번의 패스(148개 측정), 누른 키를 유지할 때 중복 방지, 정면 복귀, 끝점 보정과 부저 경계를 확인했다. 플래시 모의 시험으로 보정값 재로딩과 기록 중 전원 차단 시 이전 값 복구를 확인했다. 실물에서의 회전 끝각과 이번 키패드·UART 조합은 현장 확인이 필요하다.
-
-[기존 관제실 보관 브랜치](https://github.com/tokengeoji/mcu/tree/save)
+주제 전환 때 작성한 초음파 스캐너는 보관 자료로 남긴다. [스캐너 코드·설명](ultrasonic-scan/) · [배선도 PDF](ultrasonic-scan/docs/wiring.pdf) · [스캐너 ZIP](ultrasonic-scan.zip). 기존 `dev`에서 쓰던 [키패드·PC 지도 스캐너](archive/keypad-scanner/README.md)에는 해당 버전의 소스, 지도 앱과 DFU 3종이 들어 있다.

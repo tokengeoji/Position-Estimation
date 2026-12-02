@@ -9,7 +9,7 @@
 Windows PowerShell에서 프로젝트 폴더로 이동해 실행한다.
 
 ```powershell
-cd C:\mcu_project\project
+cd C:\mcu_project\project\archive\keypad-scanner
 .\pc_mapper\start-mapper.cmd
 ```
 
@@ -29,7 +29,7 @@ cd C:\mcu_project\project
 
 ![스티로폼 벽 사이를 지나는 경로의 오른쪽 위 K1, 오른쪽 아래 K2, 왼쪽 아래 K3와 각 센서 정면](stations.png)
 
-모형 크기는 55 × 40 cm다. 위에서 볼 때 왼쪽 아래가 (0, 0), 오른쪽이 +X, 위쪽이 +Y다. 아래 좌표는 v6 경로의 세 꺾임점이며, 정면 방향은 각 꺾임에서 양쪽 복도를 보도록 정한 기본 설치값이다. **회전축을** 해당 위치에 놓고 **서보가 정면 90°에 대기할 때** 센서가 표의 방향 표시를 바라보도록 받침을 돌린다. [v6 제작 도면](https://github.com/tokengeoji/mcu/blob/save/docs/foam-v6.md)
+모형 크기는 55 × 40 cm다. 위에서 볼 때 왼쪽 아래가 (0, 0), 오른쪽이 +X, 위쪽이 +Y다. 아래 좌표는 v6 경로의 세 꺾임점이며, 정면 방향은 각 꺾임에서 양쪽 복도를 보도록 정한 기본 설치값이다. **회전축을** 해당 위치에 놓고 **서보가 정면 90°에 대기할 때** 센서가 표의 방향 표시를 바라보도록 받침을 돌린다. [v6 제작 도면](../../../docs/foam-v6.md)
 
 | 기록 위치 | 회전축 (X, Y) cm | 서보 90° 정면 | 받침에 정면 화살표를 그릴 때 향할 점 (cm) |
 | --- | --- | --- | --- |
