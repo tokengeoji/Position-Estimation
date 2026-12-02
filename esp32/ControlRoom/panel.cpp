@@ -3,7 +3,7 @@
 #include <ESP32epdx.h>
 #include "EPD.h"
 
-// The staged vendor example uses this full-frame buffer as its partial baseline.
+// Last successful monochrome frame; restored to the panel RAM after sleep.
 unsigned char *PartImage;
 static unsigned char *blackPlane;
 static constexpr int rowBytes = EPD_WIDTH / 8;
@@ -15,7 +15,8 @@ static constexpr int mapX(int mm) { return mapLeft + (mm * 9 + 5) / 10; }
 static constexpr int mapY(int mm) { return mapTop + (mm * 9 + 5) / 10; }
 static constexpr int startX = mapX(280), startY = mapY(90);
 static constexpr uint32_t busyLimitMs = 30000;
-static bool timedOut, needsFull = true;
+static bool timedOut;
+static bool needsFull = true;
 static int partialCount;
 static uint32_t busyLowMs;
 static uint32_t completedRefreshes;
@@ -24,7 +25,7 @@ uint32_t panelRefreshCount() {
     return completedRefreshes;
 }
 
-// Called by the staged monochrome GDEY075T7 driver at every manufacturer BUSY wait.
+// Called by the staged panel driver at every manufacturer BUSY wait.
 bool panelReady() {
     const uint32_t start = millis();
     busyLowMs = 0;
@@ -51,7 +52,12 @@ bool startPanel() {
     blackPlane = static_cast<unsigned char *>(malloc(planeBytes));
 
     PartImage = static_cast<unsigned char *>(malloc(planeBytes));
-    if (!blackPlane || !PartImage) return false;
+    if (!blackPlane || !PartImage) {
+        free(blackPlane);
+        free(PartImage);
+        blackPlane = PartImage = nullptr;
+        return false;
+    }
     // ESP32-L P5 and the two other SPI clients (W25Q16, GT30L32S4W).
     for (int pin : {2, 15, 27}) {
         digitalWrite(pin, HIGH);
@@ -67,7 +73,7 @@ bool startPanel() {
     return true;
 }
 
-// Physical coordinates are the calibrated STM32 millimetres, not a schematic stretch.
+// Project STM32 millimetres onto the v6 drawing.
 // Bounds are the four nominal v6 corridor interiors (corners intentionally overlap).
 static constexpr int corridorBounds[4][4] = {
     {210, 20, 530, 160},
@@ -86,7 +92,7 @@ bool locate(const Position &p, int &x, int &y) {
     if ((horizontal && p.y != c.y_mm) || (!horizontal && p.x != c.x_mm)) return false;
     int64_t distance = horizontal ? (int64_t)p.x - c.x_mm : (int64_t)p.y - c.y_mm;
     distance *= direction;
-    if (distance < 0 || distance > c.length_mm) return false;
+    if (distance < c.route_min_mm || distance > c.length_mm) return false;
     const int *b = corridorBounds[p.corridor - 1];
     if (p.x <= b[0] || p.x >= b[2] || p.y <= b[1] || p.y >= b[3]) return false;
     x = mapX(p.x);
@@ -157,7 +163,10 @@ static void drawMap(const Screen &s) {
     const int textWidth = EPD_WIDTH - 65;
     drawBoldText(32, 11, s.location, strlen(s.location) * Font24.Width <= textWidth ? &Font24 : &Font20, BLACK);
     drawBoldText(32, 445, s.state, strlen(s.state) * Font24.Width <= textWidth ? &Font24 : &Font20, BLACK);
-    if (s.x >= 0) Paint_DrawCircle(s.x, s.y, 16, BLACK, DRAW_FILL_EMPTY, DOT_PIXEL_2X2);
+    if (s.x >= 0) {
+        Paint_DrawCircle(s.x, s.y, 12, WHITE, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+        Paint_DrawCircle(s.x, s.y, 9, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+    }
 }
 
 struct Window {
@@ -172,6 +181,7 @@ static void restorePreviousFrame() {
     }
 }
 
+
 // EPD_Update waits for BUSY after command 0x12. Check its result before
 // deep sleep or the next window performs another BUSY wait.
 static bool refreshCompleted(const char *operation) {
@@ -184,53 +194,71 @@ static bool refreshCompleted(const char *operation) {
     return false;
 }
 
+// Physically erase the panel: the vendor's model-specific routine writes both
+// RAM planes and drives the pigments. Clearing the GUI buffers alone cannot do this.
+static PanelUpdate cleanToWhite() {
+    SPI.beginTransaction(SPISettings(4000000, MSBFIRST, SPI_MODE0));
+    Serial.println("EPD: starting standard full-screen white clear.");
+    EPD_Init();
+    bool cleared = false;
+    uint32_t eraseBusyMs = 0;
+    if (!timedOut) {
+        memset(blackPlane, 0xFF, planeBytes);
+        EPD_WhiteScreen_ALL(blackPlane);
+        cleared = refreshCompleted("white clear");
+        eraseBusyMs = busyLowMs;
+    }
+    if (!timedOut) EPD_DeepSleep();
+    SPI.endTransaction();
+    if (!cleared || timedOut) return PanelUpdate::Failed;
+    Serial.printf("EPD: white clear BUSY %lu ms; redrawing.\n", (unsigned long)eraseBusyMs);
+    return PanelUpdate::Cleared;
+}
+
 static bool drawPartial(const Window &w) {
     const int width = w.lastByte - w.firstByte + 1, height = w.bottom - w.top + 1;
-    auto *pixels = static_cast<unsigned char *>(malloc(width * height));
-    if (!pixels) return false;
+    // Pack the outgoing rectangle into the front of the scratch frame. Every
+    // destination row precedes its source and drawMap redraws it on the next call.
     for (int y = 0; y < height; ++y)
-        for (int x = 0; x < width; ++x)
-            pixels[y * width + x] = blackPlane[(w.top + y) * rowBytes + w.firstByte + x];
+        memmove(blackPlane + y * width, blackPlane + (w.top + y) * rowBytes + w.firstByte, width);
     EPD_Init_Part();
     if (!timedOut) {
         restorePreviousFrame();
-        EPD_Dis_Part(w.firstByte * 8, w.top, pixels, height, width * 8);
+        EPD_Dis_Part(w.firstByte * 8, w.top, blackPlane, height, width * 8);
     }
     const bool completed = refreshCompleted("partial");
     if (completed) {
         EPD_W21_WriteCMD(0x92); // partial-out, as in the vendor's clock example
         for (int y = 0; y < height; ++y)
-            memcpy(PartImage + (w.top + y) * rowBytes + w.firstByte, pixels + y * width, width);
+            memcpy(PartImage + (w.top + y) * rowBytes + w.firstByte, blackPlane + y * width, width);
         ++partialCount;
     }
-    free(pixels);
     return completed;
 }
 
-PanelUpdate drawScreen(const Screen &s, bool forceFull, bool fullAllowed) {
+PanelUpdate drawScreen(const Screen &s, bool forceFull, bool clean) {
     timedOut = false;
+    if (clean) {
+        needsFull = true;
+        return cleanToWhite();
+    }
     if (forceFull) needsFull = true;
     drawMap(s);
-    Window windows[3];
-    int changed = 0;
+    Window changed;
     if (!needsFull) {
         for (int y = 0; y < EPD_HEIGHT; ++y) {
-            Window &w = windows[y < 45 ? 0 : (y < 434 ? 1 : 2)];
             for (int x = 0; x < rowBytes; ++x) {
                 const int i = y * rowBytes + x;
                 if (PartImage[i] == blackPlane[i]) continue;
-                w.firstByte = min(w.firstByte, x); w.lastByte = max(w.lastByte, x);
-                w.top = min(w.top, y); w.bottom = y;
+                changed.firstByte = min(changed.firstByte, x);
+                changed.lastByte = max(changed.lastByte, x);
+                changed.top = min(changed.top, y);
+                changed.bottom = y;
             }
         }
-        for (const Window &w : windows) {
-            if (w.bottom < 0) continue;
-            ++changed;
-        }
-        if (!changed) return PanelUpdate::Done;
-        if (partialCount + changed > 5) needsFull = true;
+        if (changed.bottom < 0) return PanelUpdate::Done;
+        if (partialCount >= 5) needsFull = true;
     }
-    if (needsFull && !fullAllowed) return PanelUpdate::NeedsFull;
     const bool full = needsFull;
     // Leave signal timing margin across the adapter and panel ribbon.
     SPI.beginTransaction(SPISettings(4000000, MSBFIRST, SPI_MODE0));
@@ -249,12 +277,7 @@ PanelUpdate drawScreen(const Screen &s, bool forceFull, bool fullAllowed) {
         }
         partialCount = 0;
     } else {
-        for (const Window &w : windows) {
-            if (w.bottom >= 0 && !drawPartial(w)) {
-                completed = false;
-                break;
-            }
-        }
+        completed = drawPartial(changed);
     }
     if (!timedOut) {
         EPD_DeepSleep();

@@ -21,10 +21,67 @@ static enum Alarm alarm;
 static int raw[SENSOR_COUNT] = {-1,-1,-1,-1,-1};
 static u32 measured_at[SENSOR_COUNT], sequence, blink_start;
 static u8 status_dirty = 1;
+static u8 stream_s1;
 
 typedef struct { int corridor, x, y; u32 time; } Position;
 static Position previous;
 #define SWEEP_MS (SLOT_MS * 8U)
+
+/* CAL EMPTY uses nine complete sweeps, at least seven consistent samples
+   per sensor. Its background replacements are applied together, in RAM. */
+#define CAL_SWEEPS 9
+#define CAL_MIN_AGREE 7
+#define CAL_DEVIATION_MM 10
+
+static int measured_background[4];
+static int empty_samples[4][CAL_SWEEPS];
+static u8 cal_step;  /* 0 idle, 1 skip the partial sweep, 2+ collect */
+
+static int empty_estimate(u8 sensor)
+{
+    const SiteCorridor *c = &site_corridors[sensor];
+    int sorted[CAL_SWEEPS], count = 0, agree = 0;
+    int i, j, mm, median;
+    for (i = 0; i < CAL_SWEEPS; ++i) {
+        mm = empty_samples[sensor][i];
+        /* A nearer "empty" reflector would hide part of the requested path. */
+        if (mm < c->length_mm - c->offset_mm + c->margin_mm ||
+            mm > SITE_RANGE_MAX_MM) continue;
+        for (j = count; j > 0 && sorted[j - 1] > mm; --j)
+            sorted[j] = sorted[j - 1];
+        sorted[j] = mm;
+        ++count;
+    }
+    if (count < CAL_MIN_AGREE) return 0;
+    median = sorted[count / 2];
+    for (i = 0; i < count; ++i)
+        if (abs(sorted[i] - median) <= CAL_DEVIATION_MM) ++agree;
+    return agree >= CAL_MIN_AGREE ? median : 0;
+}
+
+static void collect_background(void)
+{
+    int next[4], i;
+    char reply[80];
+    if (cal_step == 1) {
+        ++cal_step;
+        return;
+    }
+    for (i = 0; i < 4; ++i) empty_samples[i][cal_step - 2] = raw[i];
+    if (++cal_step < CAL_SWEEPS + 2) return;
+    cal_step = 0;
+    for (i = 0; i < 4; ++i) {
+        next[i] = empty_estimate((u8)i);
+        if (!next[i]) {
+            sprintf(reply, "ERR CAL EMPTY S%d\r\n", i + 1);
+            serial_send(PC_PORT, reply);
+            return;
+        }
+    }
+    memcpy(measured_background, next, sizeof(next));
+    sprintf(reply, "OK CAL EMPTY %d,%d,%d,%d\r\n", next[0], next[1], next[2], next[3]);
+    serial_send(PC_PORT, reply);
+}
 
 static int usable(int mm)
 {
@@ -63,16 +120,14 @@ static void hazard_reading(int mm)
 static int candidate(u8 i, Position *point)
 {
     const SiteCorridor *c = &site_corridors[i];
+    int background = measured_background[i] ? measured_background[i] : c->background_mm;
     int along;
-    if (!usable(raw[i]) || c->length_mm <= 0 || c->length_mm > 32500 ||
-        c->x_mm < -32500 || c->x_mm > 32500 || c->y_mm < -32500 || c->y_mm > 32500 ||
-        c->offset_mm < -32500 || c->offset_mm > 32500 || !usable(c->background_mm) ||
-        c->margin_mm <= 0 || c->margin_mm > c->background_mm ||
-        raw[i] > c->background_mm - c->margin_mm) return 0;
-    if (!(((c->dx == 1 || c->dx == -1) && c->dy == 0) ||
-          ((c->dy == 1 || c->dy == -1) && c->dx == 0))) return 0;
+    if (!usable(raw[i]) || raw[i] > background - c->margin_mm) return 0;
     along = raw[i] + c->offset_mm;
-    if (along < 0 || along > c->length_mm) return 0;
+    if (along < c->route_min_mm - SITE_ENDPOINT_TOL_MM ||
+        along > c->length_mm + SITE_ENDPOINT_TOL_MM) return 0;
+    if (along < c->route_min_mm) along = c->route_min_mm;
+    if (along > c->length_mm) along = c->length_mm;
     point->corridor = i + 1;
     point->x = c->x_mm + c->dx * along;
     point->y = c->y_mm + c->dy * along;
@@ -82,41 +137,54 @@ static int candidate(u8 i, Position *point)
 
 static Position locate(u32 now)
 {
-    Position selected = {0,0,0,0}, p;
-    u8 i, count = 0;
+    Position unknown = {0,0,0,0}, selected, p;
+    int i, count = 0;
     u32 elapsed, distance, allowed;
-    int remember = previous.corridor;
+    int remember = previous.corridor, corner_x, corner_y;
+    unknown.time = now;
     if (now - previous.time > SWEEP_MS * 2) remember = 0;
-    selected.time = now;
     for (i = 0; i < 4; ++i) {
-        if (now - measured_at[i] > SWEEP_MS || !candidate(i, &p)) continue;
-        if (remember) {
-            if (abs(p.corridor - previous.corridor) > 1) continue;
-            elapsed = p.time - previous.time;
-            if (SITE_MAX_SPEED_MM_S > 0 && SITE_MAX_SPEED_MM_S <= 65535 &&
-                SITE_POSITION_ERROR_MM >= 0 && SITE_POSITION_ERROR_MM <= 32500) {
-                distance = abs(p.x - previous.x) + abs(p.y - previous.y);
-                allowed = elapsed * (u32)SITE_MAX_SPEED_MM_S / 1000 +
-                          2UL * SITE_POSITION_ERROR_MM;
-                if (distance > allowed) continue;
-            }
+        if (now - measured_at[i] > SWEEP_MS || !candidate((u8)i, &p)) continue;
+        if (++count == 1) {
+            selected = p;
+            continue;
         }
-        selected = p;
-        ++count;
-    }
-    if (count == 1) previous = selected;
-    else {
-        selected.corridor = selected.x = selected.y = 0;
+        /* Adjacent route axes cross at their one common corner. Two estimates
+           must both reach it; agreeing on just one coordinate is insufficient. */
+        if (count != 2 || p.corridor != selected.corridor + 1 ||
+            abs(p.x - selected.x) > SITE_CORNER_TOL_MM ||
+            abs(p.y - selected.y) > SITE_CORNER_TOL_MM) return unknown;
+        corner_x = site_corridors[i].dx == 0 ? p.x : selected.x;
+        corner_y = site_corridors[i].dy == 0 ? p.y : selected.y;
+        if (remember == p.corridor) selected.corridor = p.corridor;
+        selected.x = corner_x;
+        selected.y = corner_y;
         selected.time = now;
-        if (!remember) previous.corridor = 0;
     }
+    if (!count) return unknown;
+    if (remember) {
+        if (abs(selected.corridor - remember) > 1) return unknown;
+        if (SITE_MAX_SPEED_MM_S > 0 && SITE_MAX_SPEED_MM_S <= 65535 &&
+            SITE_POSITION_ERROR_MM >= 0 && SITE_POSITION_ERROR_MM <= 32500) {
+            elapsed = selected.time - previous.time;
+            distance = abs(selected.x - previous.x) + abs(selected.y - previous.y);
+            allowed = elapsed * (u32)SITE_MAX_SPEED_MM_S / 1000 +
+                      2UL * SITE_POSITION_ERROR_MM;
+            if (distance > allowed) return unknown;
+        }
+    }
+    previous = selected;
     return selected;
 }
 
 static void send_position(u32 now)
 {
     char line[80];
-    Position p = locate(now);
+    Position p = {0,0,0,0};
+    if (cal_step) {
+        p.time = now;
+        collect_background();
+    } else p = locate(now);
     sprintf(line, "P,%lu,%lu,%d,%d,%d,%d\r\n", ++sequence, p.time,
             p.corridor, p.x, p.y, p.corridor != 0);
     serial_send(DISPLAY_PORT, line);
@@ -134,9 +202,23 @@ static void operator_line(char *text, u32 now)
 {
     int i;
     char out[80];
+    if (!strcmp(text, "STREAM S1") || !strcmp(text, "STREAM OFF")) {
+        stream_s1 = !strcmp(text, "STREAM S1");
+        serial_send(PC_PORT, stream_s1 ? "OK STREAM S1\r\n" : "OK STREAM OFF\r\n");
+        return;
+    }
     if (strcmp(text, "RAW") == 0) {
         sprintf(out, "R,%d,%d,%d,%d,%d\r\n",raw[0],raw[1],raw[2],raw[3],raw[4]);
         serial_send(PC_PORT, out);
+        return;
+    }
+    if (strcmp(text, "CAL EMPTY") == 0) {
+        if (cal_step) serial_send(PC_PORT, "BUSY CAL EMPTY\r\n");
+        else {
+            cal_step = 1;
+            previous.corridor = 0;
+            serial_send(PC_PORT, "CAL EMPTY START\r\n");
+        }
         return;
     }
     for (i = SAFE; i <= ARRIVED; ++i) {
@@ -191,6 +273,14 @@ static void sample(u32 now)
         if (!echo_result(now - started, &mm)) return;
         raw[sensor] = mm;
         measured_at[sensor] = now;
+        if (sensor == 0 && stream_s1) {
+            char line[32];
+            if (mm < 0) serial_send(PC_PORT, "S1 NO ECHO\r\n");
+            else {
+                sprintf(line, "S1 %d mm\r\n", mm);
+                serial_send(PC_PORT, line);
+            }
+        }
         if (held_key == '1' + sensor && mm > 0) {
             beep_started = now;
             echo_beep = 1;
