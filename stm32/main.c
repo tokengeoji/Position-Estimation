@@ -10,22 +10,28 @@
 enum Command { NONE, SAFE, CAUTION, DANGER, ARRIVED };
 static const char *const commands[] = {"NONE","SAFE","CAUTION","DANGER","ARRIVED"};
 static enum Command command;
-static u8 door_opened, alarm_on;
+static u8 door_opened;
 static char held_key;
 static u8 echo_beep;
 static u32 beep_started;
+static u8 alarm_armed = ALARM_ZONE_1 | ALARM_ZONE_2;
 #define ECHO_BEEP_MS 40U
-enum Alarm { UNKNOWN, CLEAR, ACTIVE, FAULT, ACTIVE_FAULT };
-static const char *const alarms[] = {"UNKNOWN","CLEAR","ACTIVE","FAULT","ACTIVE_FAULT"};
-static enum Alarm alarm;
+enum RoomSensor { ROOM_UNKNOWN, ROOM_DETECTED, ROOM_CLEAR };
+static enum RoomSensor room_sensor;
+static u8 room_near, room_alarm_playing;
+static u32 room_alarm_started;
+static int room_hit_mm;
+static const char *room_echo = "NOT_SAMPLED";
+#define ZONE_TONE_HZ 1024U
 static int raw[SENSOR_COUNT] = {-1,-1,-1,-1,-1};
 static u32 measured_at[SENSOR_COUNT], sequence, blink_start;
 static u8 status_dirty = 1;
 static u8 stream_s1;
 
 typedef struct { int corridor, x, y; u32 time; } Position;
-static Position previous;
 #define SWEEP_MS (SLOT_MS * 8U)
+static u8 position_alarm;
+static u32 position_alarm_seen;
 
 /* CAL EMPTY uses nine complete sweeps, at least seven consistent samples
    per sensor. Its background replacements are applied together, in RAM. */
@@ -42,11 +48,13 @@ static int empty_estimate(u8 sensor)
     const SiteCorridor *c = &site_corridors[sensor];
     int sorted[CAL_SWEEPS], count = 0, agree = 0;
     int i, j, mm, median;
+    int farthest_echo = c->length_mm - c->offset_mm;
+    if (sensor == 2 && farthest_echo >= SITE_S3_IGNORE_FROM_MM)
+        farthest_echo = SITE_S3_IGNORE_FROM_MM - 1;
     for (i = 0; i < CAL_SWEEPS; ++i) {
         mm = empty_samples[sensor][i];
-        /* A nearer "empty" reflector would hide part of the requested path. */
-        if (mm < c->length_mm - c->offset_mm + c->margin_mm ||
-            mm > SITE_RANGE_MAX_MM) continue;
+        /* A nearer "empty" reflector would hide part of the mapped path. */
+        if (mm < farthest_echo + c->margin_mm || mm > SITE_RANGE_MAX_MM) continue;
         for (j = count; j > 0 && sorted[j - 1] > mm; --j)
             sorted[j] = sorted[j - 1];
         sorted[j] = mm;
@@ -89,32 +97,31 @@ static int usable(int mm)
            mm >= SITE_RANGE_MIN_MM && mm <= SITE_RANGE_MAX_MM;
 }
 
-static void hazard_reading(int mm)
+static void room_reading(int mm)
 {
-    static int successive;
-    enum Alarm before = alarm;
-    int qualified;
-    if (SITE_HAZARD_SAMPLES <= 0 || !usable(SITE_HAZARD_ON_MM) ||
-        !usable(SITE_HAZARD_OFF_MM) || SITE_HAZARD_ON_MM >= SITE_HAZARD_OFF_MM) {
-        alarm = UNKNOWN;
+    static enum RoomSensor pending;
+    static u8 successive;
+    enum RoomSensor next;
+    room_near = mm >= SITE_RANGE_MIN_MM && mm <= SITE_ROOM_NEAR_MM;
+    if (mm >= SITE_RANGE_MIN_MM) {
+        next = room_near ? ROOM_DETECTED : ROOM_CLEAR;
+    } else if (mm == -1 && room_sensor != ROOM_UNKNOWN && !strcmp(room_echo, "NO_RISE")) {
+        next = ROOM_CLEAR;
+    } else {
+        /* Preserve the last confirmed state on a capture fault. At startup,
+           missing echoes alone cannot establish whether the sensor works. */
+        successive = 0;
         return;
     }
-    if (!usable(mm)) {
+    if (next != pending) {
+        pending = next;
         successive = 0;
-        alarm = alarm_on ? ACTIVE_FAULT : FAULT;
-    } else {
-        qualified = alarm_on ? mm >= SITE_HAZARD_OFF_MM : mm <= SITE_HAZARD_ON_MM;
-        if (qualified) {
-            if (++successive >= SITE_HAZARD_SAMPLES) {
-                alarm_on = !alarm_on;
-                successive = 0;
-            }
-        } else successive = 0;
-        if (alarm_on) alarm = ACTIVE;
-        else if (mm >= SITE_HAZARD_OFF_MM || before == CLEAR || before == ACTIVE) alarm = CLEAR;
-        else alarm = UNKNOWN; /* Valid echo, but no confirmed proximity state yet. */
     }
-    if (before != alarm) status_dirty = 1;
+    if (successive < SITE_ROOM_SAMPLES && ++successive == SITE_ROOM_SAMPLES && room_sensor != next) {
+        room_sensor = next;
+        status_dirty = 1;
+    }
+    if (room_sensor == ROOM_DETECTED && next == ROOM_DETECTED) room_hit_mm = mm;
 }
 
 static int candidate(u8 i, Position *point)
@@ -123,6 +130,7 @@ static int candidate(u8 i, Position *point)
     int background = measured_background[i] ? measured_background[i] : c->background_mm;
     int along;
     if (!usable(raw[i]) || raw[i] > background - c->margin_mm) return 0;
+    if (i == 2 && raw[i] >= SITE_S3_IGNORE_FROM_MM) return 0;
     along = raw[i] + c->offset_mm;
     if (along < c->route_min_mm - SITE_ENDPOINT_TOL_MM ||
         along > c->length_mm + SITE_ENDPOINT_TOL_MM) return 0;
@@ -135,88 +143,123 @@ static int candidate(u8 i, Position *point)
     return 1;
 }
 
-static Position locate(u32 now)
+static int locate_all(u32 now, Position points[SITE_TRACK_COUNT])
 {
-    Position unknown = {0,0,0,0}, selected, p;
+    Position p, *last;
     int i, count = 0;
-    u32 elapsed, distance, allowed;
-    int remember = previous.corridor, corner_x, corner_y;
-    unknown.time = now;
-    if (now - previous.time > SWEEP_MS * 2) remember = 0;
-    for (i = 0; i < 4; ++i) {
+    for (i = 0; i < SITE_TRACK_COUNT; ++i) {
         if (now - measured_at[i] > SWEEP_MS || !candidate((u8)i, &p)) continue;
-        if (++count == 1) {
-            selected = p;
-            continue;
-        }
-        /* Adjacent route axes cross at their one common corner. Two estimates
-           must both reach it; agreeing on just one coordinate is insufficient. */
-        if (count != 2 || p.corridor != selected.corridor + 1 ||
-            abs(p.x - selected.x) > SITE_CORNER_TOL_MM ||
-            abs(p.y - selected.y) > SITE_CORNER_TOL_MM) return unknown;
-        corner_x = site_corridors[i].dx == 0 ? p.x : selected.x;
-        corner_y = site_corridors[i].dy == 0 ? p.y : selected.y;
-        if (remember == p.corridor) selected.corridor = p.corridor;
-        selected.x = corner_x;
-        selected.y = corner_y;
-        selected.time = now;
-    }
-    if (!count) return unknown;
-    if (remember) {
-        if (abs(selected.corridor - remember) > 1) return unknown;
-        if (SITE_MAX_SPEED_MM_S > 0 && SITE_MAX_SPEED_MM_S <= 65535 &&
-            SITE_POSITION_ERROR_MM >= 0 && SITE_POSITION_ERROR_MM <= 32500) {
-            elapsed = selected.time - previous.time;
-            distance = abs(selected.x - previous.x) + abs(selected.y - previous.y);
-            allowed = elapsed * (u32)SITE_MAX_SPEED_MM_S / 1000 +
-                      2UL * SITE_POSITION_ERROR_MM;
-            if (distance > allowed) return unknown;
+        last = count ? &points[count - 1] : 0;
+        /* Two adjacent echoes at their shared corner may be one target. */
+        if (last && p.corridor == last->corridor + 1 &&
+            abs(p.x - last->x) <= SITE_CORNER_TOL_MM && abs(p.y - last->y) <= SITE_CORNER_TOL_MM) {
+            if (site_corridors[i].dx == 0) last->x = p.x;
+            else last->y = p.y;
+            last->time = now;
+        } else {
+            points[count++] = p;
         }
     }
-    previous = selected;
-    return selected;
+    return count;
+}
+
+static void send_ranges(u8 port)
+{
+    char line[40];
+    sprintf(line, "R,%d,%d,%d,%d,%d\r\n", raw[0], raw[1], raw[2], raw[3], raw[4]);
+    serial_send(port, line);
+}
+
+static void update_position_alarm(const Position *points, int count, u32 now)
+{
+    u8 in_zone = 0, saw_corridor = 0, active;
+    int i;
+    for (i = 0; i < count; ++i) {
+        const Position *p = &points[i];
+        if (p->corridor == 2) saw_corridor = 1;
+        if (p->x >= SITE_DANGER_LEFT_MM && p->x <= SITE_DANGER_RIGHT_MM &&
+            p->y >= SITE_DANGER_TOP_MM && p->y <= SITE_DANGER_BOTTOM_MM) in_zone = 1;
+    }
+    if (in_zone) position_alarm_seen = now;
+    active = in_zone || (position_alarm && !saw_corridor && now - position_alarm_seen < 2U * SWEEP_MS);
+    if (active != position_alarm) {
+        position_alarm = active;
+        status_dirty = 1;
+    }
+}
+
+static void send_room_echo(void)
+{
+    char line[40];
+    sprintf(line, "D,%s,%d\r\n", room_echo, room_sensor == ROOM_DETECTED ? room_hit_mm : 0);
+    serial_send(DISPLAY_PORT, line);
 }
 
 static void send_position(u32 now)
 {
     char line[80];
-    Position p = {0,0,0,0};
-    if (cal_step) {
-        p.time = now;
-        collect_background();
-    } else p = locate(now);
-    sprintf(line, "P,%lu,%lu,%d,%d,%d,%d\r\n", ++sequence, p.time,
+    char *tail;
+    Position points[SITE_TRACK_COUNT], p = {0,0,0,0};
+    int count = 0, i;
+    p.time = now;
+    if (cal_step) collect_background();
+    else count = locate_all(now, points);
+    update_position_alarm(points, count, now);
+    tail = line + sprintf(line, "M,%lu,%lu,%d", ++sequence, now, count);
+    for (i = 0; i < count; ++i)
+        tail += sprintf(tail, ",%d,%d,%d", points[i].corridor, points[i].x, points[i].y);
+    strcpy(tail, "\r\n");
+    serial_send(DISPLAY_PORT, line);
+    if (count == 1) p = points[0]; /* Legacy single-position readers. */
+    sprintf(line, "P,%lu,%lu,%d,%d,%d,%d\r\n", sequence, p.time,
             p.corridor, p.x, p.y, p.corridor != 0);
     serial_send(DISPLAY_PORT, line);
+    send_ranges(DISPLAY_PORT);
+    send_room_echo();
 }
 
 static void send_status(void)
 {
     char line[64];
-    const char *door = servo_ready() ? (door_opened ? "OPEN" : "CLOSED") : "UNSET";
-    sprintf(line,"S,%s,%s,%s\r\n", commands[command], alarms[alarm], door);
+    const char *door = room_sensor == ROOM_DETECTED ? "CLOSED" : room_sensor == ROOM_CLEAR ? "OPEN" : "UNSET";
+    const char *alarm = position_alarm || room_sensor == ROOM_DETECTED ? "ACTIVE" : room_sensor == ROOM_CLEAR ? "CLEAR" : "UNKNOWN";
+    sprintf(line,"S,%s,%s,%s\r\n", commands[command], alarm, door);
     if (serial_send(DISPLAY_PORT, line)) status_dirty = 0;
 }
 
 static void operator_line(char *text, u32 now)
 {
     int i;
-    char out[80];
     if (!strcmp(text, "STREAM S1") || !strcmp(text, "STREAM OFF")) {
         stream_s1 = !strcmp(text, "STREAM S1");
         serial_send(PC_PORT, stream_s1 ? "OK STREAM S1\r\n" : "OK STREAM OFF\r\n");
         return;
     }
     if (strcmp(text, "RAW") == 0) {
-        sprintf(out, "R,%d,%d,%d,%d,%d\r\n",raw[0],raw[1],raw[2],raw[3],raw[4]);
-        serial_send(PC_PORT, out);
+        send_ranges(PC_PORT);
+        return;
+    }
+    if (strcmp(text, "ALARM") == 0) {
+        char reply[64];
+        u8 pins = alarm_gpio_levels();
+        sprintf(reply, "ALARM Z1=%d Z2=%d PC0=%d PC1=%d PC2=%d PC3=%d\r\n",
+                !!(alarm_armed & ALARM_ZONE_1), !!(alarm_armed & ALARM_ZONE_2),
+                !!(pins & GPIO_Pin_0), !!(pins & GPIO_Pin_1),
+                !!(pins & GPIO_Pin_2), !!(pins & GPIO_Pin_3));
+        serial_send(PC_PORT, reply);
+        return;
+    }
+    if (strcmp(text, "S5") == 0) {
+        char reply[64];
+        const char *room = room_sensor == ROOM_DETECTED ? "HIT" : room_sensor == ROOM_CLEAR ? "CLEAR" : "UNSET";
+        sprintf(reply, "S5 RAW=%d ECHO=%s ROOM=%s\r\n", raw[4], room_echo, room);
+        serial_send(PC_PORT, reply);
         return;
     }
     if (strcmp(text, "CAL EMPTY") == 0) {
         if (cal_step) serial_send(PC_PORT, "BUSY CAL EMPTY\r\n");
         else {
             cal_step = 1;
-            previous.corridor = 0;
             serial_send(PC_PORT, "CAL EMPTY START\r\n");
         }
         return;
@@ -248,6 +291,7 @@ static void outputs(u32 now)
 {
     char key = keypad_key(now);
     u8 lit = ((now - blink_start) / 500U) % 2 == 0;
+    u8 play_room;
     leds_set(command == SAFE || command == ARRIVED ||
              ((command == CAUTION || command == DANGER) && lit),
              command == ARRIVED || (command == DANGER && lit));
@@ -258,7 +302,20 @@ static void outputs(u32 now)
     }
     if (key != held_key || now - beep_started >= ECHO_BEEP_MS) echo_beep = 0;
     held_key = key;
-    piezo_set(alarm_on || echo_beep);
+    alarm_armed ^= alarm_button_presses(now);
+    alarm_leds_set(alarm_armed);
+
+    /* Require a current close echo even if the debounced marker is still visible. */
+    play_room = (alarm_armed & ALARM_ZONE_2) && room_sensor == ROOM_DETECTED && room_near;
+    if (play_room && !room_alarm_playing) room_alarm_started = now;
+    room_alarm_playing = play_room;
+    if (play_room) {
+        const u32 phase = (now - room_alarm_started) % 1000U;
+        /* Three rapid high-low-high pulses, then a pause. Keep the gaps quiet. */
+        piezo_set(phase < 600U && phase % 200U < 120U ? (phase / 200U == 1U ? 2200U : 3000U) : 0U);
+    } else {
+        piezo_set(((alarm_armed & ALARM_ZONE_1) && position_alarm) || echo_beep ? ZONE_TONE_HZ : 0U);
+    }
 }
 
 static void sample(u32 now)
@@ -285,7 +342,12 @@ static void sample(u32 now)
             beep_started = now;
             echo_beep = 1;
         }
-        if (sensor == 4) hazard_reading(mm);
+        if (sensor == 4) {
+            enum RoomSensor before = room_sensor;
+            room_echo = echo_diagnostic();
+            room_reading(mm);
+            if (room_sensor != before) send_room_echo();
+        }
         if (slot == 7) send_position(now);
         waiting = 0;
         slot = (slot + 1) & 7;

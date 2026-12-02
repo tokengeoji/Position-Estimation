@@ -2,9 +2,8 @@
 #include "site_profile.h"
 #include <ESP32epdx.h>
 #include "EPD.h"
+#include <math.h>
 
-// Last successful monochrome frame; restored to the panel RAM after sleep.
-unsigned char *PartImage;
 static unsigned char *blackPlane;
 static constexpr int rowBytes = EPD_WIDTH / 8;
 static constexpr size_t planeBytes = EPD_HEIGHT * rowBytes;
@@ -13,11 +12,18 @@ static_assert(EPD_WIDTH == 800 && EPD_HEIGHT == 480, "v6 map requires the 800x48
 static constexpr int mapLeft = 152, mapTop = 56;
 static constexpr int mapX(int mm) { return mapLeft + (mm * 9 + 5) / 10; }
 static constexpr int mapY(int mm) { return mapTop + (mm * 9 + 5) / 10; }
-static constexpr int startX = mapX(280), startY = mapY(90);
+static constexpr int startX = mapX(SITE_START_X_MM), startY = mapY(SITE_START_Y_MM);
+
+void roomObstaclePosition(int distanceMm, int &xMm, int &yMm) {
+    const int dx = SITE_DOOR_X_MM - SITE_DOOR_SENSOR_X_MM;
+    const int dy = SITE_DOOR_Y_MM - SITE_DOOR_SENSOR_Y_MM;
+    const double length = sqrt(dx * dx + dy * dy);
+    const double fraction = length > 0 ? distanceMm / length : 0;
+    xMm = SITE_DOOR_SENSOR_X_MM + static_cast<int>(lround(dx * fraction));
+    yMm = SITE_DOOR_SENSOR_Y_MM + static_cast<int>(lround(dy * fraction));
+}
 static constexpr uint32_t busyLimitMs = 30000;
 static bool timedOut;
-static bool needsFull = true;
-static int partialCount;
 static uint32_t busyLowMs;
 static uint32_t completedRefreshes;
 
@@ -50,14 +56,7 @@ bool panelReady() {
 
 bool startPanel() {
     blackPlane = static_cast<unsigned char *>(malloc(planeBytes));
-
-    PartImage = static_cast<unsigned char *>(malloc(planeBytes));
-    if (!blackPlane || !PartImage) {
-        free(blackPlane);
-        free(PartImage);
-        blackPlane = PartImage = nullptr;
-        return false;
-    }
+    if (!blackPlane) return false;
     // ESP32-L P5 and the two other SPI clients (W25Q16, GT30L32S4W).
     for (int pin : {2, 15, 27}) {
         digitalWrite(pin, HIGH);
@@ -135,156 +134,115 @@ static void drawMap(const Screen &s) {
     // Closed destination door from the v6 plan. Static map, not live door position.
     Paint_DrawRectangle(mapX(43), mapY(118), mapX(137)-1, mapY(138)-1,
                         BLACK, DRAW_FILL_EMPTY, DOT_PIXEL_2X2);
-    // Hazard: y=160..230 mm, critical band y=185..215 mm in physical coordinates.
-    // In the top-left coordinate convention the critical band is y=185..215.
-    // Keep the interior white for the tracked position; dashed outer and dotted inner lines.
-    for (int x = mapX(390)+3; x+6 < mapX(530)-2; x += 12) {
-        Paint_DrawRectangle(x, mapY(160), x+6, mapY(160)+1, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
-        Paint_DrawRectangle(x, mapY(230)-1, x+6, mapY(230), BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+    const int hazardLeft = mapX(SITE_DANGER_LEFT_MM), hazardRight = mapX(SITE_DANGER_RIGHT_MM);
+    const int hazardTop = mapY(SITE_DANGER_TOP_MM), hazardBottom = mapY(SITE_DANGER_BOTTOM_MM);
+    const int criticalTop = mapY(SITE_CRITICAL_TOP_MM), criticalBottom = mapY(SITE_CRITICAL_BOTTOM_MM);
+    for (int x = hazardLeft + 3; x + 6 < hazardRight - 2; x += 12) {
+        Paint_DrawRectangle(x, hazardTop, x + 6, hazardTop + 1, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+        Paint_DrawRectangle(x, hazardBottom - 1, x + 6, hazardBottom, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
     }
-    for (int x = mapX(390)+3; x+2 < mapX(530)-2; x += 8) {
-        Paint_DrawRectangle(x, mapY(185), x+2, mapY(185)+1, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
-        Paint_DrawRectangle(x, mapY(215)-1, x+2, mapY(215), BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+    for (int x = hazardLeft + 3; x + 2 < hazardRight - 2; x += 8) {
+        Paint_DrawRectangle(x, criticalTop, x + 2, criticalTop + 1, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+        Paint_DrawRectangle(x, criticalBottom - 1, x + 2, criticalBottom, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
     }
     drawBoldText(362, 59, "ENTRY", &Font16, BLACK);
-    drawBoldText(366, 104, "START", &Font16, BLACK);
-    drawBoldText(193, 106, "ROOM", &Font20, BLACK);
+    drawBoldText(263, 105, "ROOM", &Font16, BLACK);
+    const int doorSensorX = mapX(SITE_DOOR_SENSOR_X_MM), doorSensorY = mapY(SITE_DOOR_SENSOR_Y_MM);
+    const int doorX = mapX(SITE_DOOR_X_MM), doorY = mapY(SITE_DOOR_Y_MM);
+    for (int step = 2; step < 11; step += 2) {
+        Paint_DrawLine(doorSensorX + (doorX - doorSensorX) * step / 12,
+                       doorSensorY + (doorY - doorSensorY) * step / 12,
+                       doorSensorX + (doorX - doorSensorX) * (step + 1) / 12,
+                       doorSensorY + (doorY - doorSensorY) * (step + 1) / 12,
+                       BLACK, LINE_STYLE_SOLID, DOT_PIXEL_1X1);
+    }
+    Paint_DrawRectangle(doorSensorX - 4, doorSensorY - 4, doorSensorX + 4, doorSensorY + 4,
+                        BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+    drawBoldText(doorSensorX + 9, doorSensorY - 3, "S5", &Font16, BLACK);
     drawBoldText(193, 185, "DOOR", &Font16, BLACK);
     drawBoldText(356, 225, "CLOSED", &Font16, BLACK);
     drawBoldText(657, 127, "S1", &Font20, BLACK);
     drawBoldText(657, 216, "HAZARD", &Font16, BLACK);
-    drawBoldText(657, 238, "S5", &Font20, BLACK);
     drawBoldText(95, 325, "S3", &Font20, BLACK);
     drawBoldText(216, 418, "S4", &Font16, BLACK);
     drawBoldText(549, 418, "S2", &Font16, BLACK);
-    Paint_DrawCircle(startX, startY, 14, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
-    Paint_DrawCircle(startX, startY, 10, WHITE, DRAW_FILL_FULL, DOT_PIXEL_1X1);
-    Paint_DrawCircle(startX, startY, 6, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+    if (s.showStart) {
+        drawBoldText(366, 104, "START", &Font16, BLACK);
+        Paint_DrawCircle(startX, startY, 14, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+        Paint_DrawCircle(startX, startY, 10, WHITE, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+        Paint_DrawCircle(startX, startY, 6, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+    }
     const int textWidth = EPD_WIDTH - 65;
-    drawBoldText(32, 11, s.location, strlen(s.location) * Font24.Width <= textWidth ? &Font24 : &Font20, BLACK);
+    if (s.markerCount < 2) {
+        drawBoldText(32, 11, s.location, strlen(s.location) * Font24.Width <= textWidth ? &Font24 : &Font20, BLACK);
+    }
     drawBoldText(32, 445, s.state, strlen(s.state) * Font24.Width <= textWidth ? &Font24 : &Font20, BLACK);
-    if (s.x >= 0) {
-        Paint_DrawCircle(s.x, s.y, 12, WHITE, DRAW_FILL_FULL, DOT_PIXEL_1X1);
-        Paint_DrawCircle(s.x, s.y, 9, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+    for (int i = 0; i < s.markerCount; ++i) {
+        const Marker &marker = s.markers[i];
+        Paint_DrawCircle(marker.x, marker.y, 12, WHITE, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+        Paint_DrawCircle(marker.x, marker.y, 9, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+        if (s.markerCount > 1) {
+            drawBoldText(32 + (i % 2) * 370, 7 + (i / 2) * 22, marker.coordinates, &Font16, BLACK);
+            char label[] = {'S', static_cast<char>('0' + marker.corridor), '\0'};
+            Paint_DrawRectangle(marker.x + 13, marker.y - 8, marker.x + 36, marker.y + 10,
+                                WHITE, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+            drawBoldText(marker.x + 14, marker.y - 8, label, &Font16, BLACK);
+        }
+    }
+    if (s.roomHitMm) {
+        int xMm, yMm;
+        roomObstaclePosition(s.roomHitMm, xMm, yMm);
+        const int x = mapX(xMm), y = mapY(yMm);
+        Paint_DrawCircle(x, y, 9, WHITE, DRAW_FILL_FULL, DOT_PIXEL_1X1);
+        Paint_DrawCircle(x, y, 7, BLACK, DRAW_FILL_EMPTY, DOT_PIXEL_2X2);
+        Paint_DrawCircle(x, y, 3, BLACK, DRAW_FILL_FULL, DOT_PIXEL_1X1);
     }
 }
 
-struct Window {
-    int firstByte = rowBytes, lastByte = -1, top = EPD_HEIGHT, bottom = -1;
-};
+// Match the vendor's full refresh planes. Hold CS active for each plane so
+// byte-by-byte GPIO and SPI overhead does not delay the next position.
+static void refreshFullFrame() {
+    static const uint8_t zeros[rowBytes] = {};
+    EPD_W21_WriteCMD(0x10);
+    EPD_W21_DC_1;
+    EPD_W21_CS_0;
+    for (int y = 0; y < EPD_HEIGHT; ++y) SPI.writeBytes(zeros, sizeof(zeros));
+    EPD_W21_CS_1;
 
-static void restorePreviousFrame() {
-    // Deep sleep loses the controller RAM. Seed both planes after waking.
-    for (const uint8_t command : {0x10, 0x13}) {
-        EPD_W21_WriteCMD(command);
-        for (size_t i = 0; i < planeBytes; ++i) EPD_W21_WriteDATA(PartImage[i]);
-    }
+    EPD_W21_WriteCMD(0x13);
+    EPD_W21_DC_1;
+    EPD_W21_CS_0;
+    SPI.writeBytes(blackPlane, planeBytes);
+    EPD_W21_CS_1;
+    EPD_W21_WriteCMD(0x12);
+    delay(1); // The panel needs time to assert BUSY after the refresh command.
+    panelReady();
 }
 
+PanelUpdate drawScreen(const Screen &s, bool clean) {
+    if (clean) memset(blackPlane, WHITE, planeBytes);
+    else drawMap(s);
 
-// EPD_Update waits for BUSY after command 0x12. Check its result before
-// deep sleep or the next window performs another BUSY wait.
-static bool refreshCompleted(const char *operation) {
-    if (timedOut) return false;
-    if (busyLowMs > 0) {
-        ++completedRefreshes;
-        return true;
-    }
-    Serial.printf("EPD: no BUSY pulse on %s refresh; check P5 BUSY and panel model.\n", operation);
-    return false;
-}
-
-// Physically erase the panel: the vendor's model-specific routine writes both
-// RAM planes and drives the pigments. Clearing the GUI buffers alone cannot do this.
-static PanelUpdate cleanToWhite() {
-    SPI.beginTransaction(SPISettings(4000000, MSBFIRST, SPI_MODE0));
-    Serial.println("EPD: starting standard full-screen white clear.");
-    EPD_Init();
-    bool cleared = false;
-    uint32_t eraseBusyMs = 0;
-    if (!timedOut) {
-        memset(blackPlane, 0xFF, planeBytes);
-        EPD_WhiteScreen_ALL(blackPlane);
-        cleared = refreshCompleted("white clear");
-        eraseBusyMs = busyLowMs;
-    }
-    if (!timedOut) EPD_DeepSleep();
-    SPI.endTransaction();
-    if (!cleared || timedOut) return PanelUpdate::Failed;
-    Serial.printf("EPD: white clear BUSY %lu ms; redrawing.\n", (unsigned long)eraseBusyMs);
-    return PanelUpdate::Cleared;
-}
-
-static bool drawPartial(const Window &w) {
-    const int width = w.lastByte - w.firstByte + 1, height = w.bottom - w.top + 1;
-    // Pack the outgoing rectangle into the front of the scratch frame. Every
-    // destination row precedes its source and drawMap redraws it on the next call.
-    for (int y = 0; y < height; ++y)
-        memmove(blackPlane + y * width, blackPlane + (w.top + y) * rowBytes + w.firstByte, width);
-    EPD_Init_Part();
-    if (!timedOut) {
-        restorePreviousFrame();
-        EPD_Dis_Part(w.firstByte * 8, w.top, blackPlane, height, width * 8);
-    }
-    const bool completed = refreshCompleted("partial");
-    if (completed) {
-        EPD_W21_WriteCMD(0x92); // partial-out, as in the vendor's clock example
-        for (int y = 0; y < height; ++y)
-            memcpy(PartImage + (w.top + y) * rowBytes + w.firstByte, blackPlane + y * width, width);
-        ++partialCount;
-    }
-    return completed;
-}
-
-PanelUpdate drawScreen(const Screen &s, bool forceFull, bool clean) {
     timedOut = false;
-    if (clean) {
-        needsFull = true;
-        return cleanToWhite();
-    }
-    if (forceFull) needsFull = true;
-    drawMap(s);
-    Window changed;
-    if (!needsFull) {
-        for (int y = 0; y < EPD_HEIGHT; ++y) {
-            for (int x = 0; x < rowBytes; ++x) {
-                const int i = y * rowBytes + x;
-                if (PartImage[i] == blackPlane[i]) continue;
-                changed.firstByte = min(changed.firstByte, x);
-                changed.lastByte = max(changed.lastByte, x);
-                changed.top = min(changed.top, y);
-                changed.bottom = y;
-            }
-        }
-        if (changed.bottom < 0) return PanelUpdate::Done;
-        if (partialCount >= 5) needsFull = true;
-    }
-    const bool full = needsFull;
-    // Leave signal timing margin across the adapter and panel ribbon.
     SPI.beginTransaction(SPISettings(4000000, MSBFIRST, SPI_MODE0));
-    bool completed = true;
-    if (full) {
-        Serial.println("EPD: starting full refresh (T075A04 mono, SPI 4 MHz).");
-        EPD_Init();
-        if (!timedOut) {
-            Serial.println("EPD: panel initialized; sending map.");
-            EPD_WhiteScreen_ALL(blackPlane);
-            completed = refreshCompleted("map");
-            if (completed) {
-                memcpy(PartImage, blackPlane, planeBytes);
-                Serial.printf("EPD: refresh command sent; BUSY wait %lu ms.\n", (unsigned long)busyLowMs);
-            }
-        }
-        partialCount = 0;
-    } else {
-        completed = drawPartial(changed);
-    }
+    EPD_Init();
+    uint32_t refreshMs = 0;
     if (!timedOut) {
-        EPD_DeepSleep();
-        if (full && !timedOut) Serial.println("EPD: panel power off; deep sleep command sent.");
+        const uint32_t transferStarted = millis();
+        refreshFullFrame();
+        refreshMs = busyLowMs;
+        if (!timedOut && refreshMs > 0) {
+            Serial.printf("EPD: full %s; transfer %lu ms, BUSY %lu ms.\n", clean ? "white clear" : "map",
+                          (unsigned long)(millis() - transferStarted - refreshMs), (unsigned long)refreshMs);
+        }
+        if (!timedOut) EPD_DeepSleep();
     }
     SPI.endTransaction();
-    needsFull = timedOut || !completed;
-    if (needsFull) return PanelUpdate::Failed;
-    return full ? PanelUpdate::Full : PanelUpdate::Done;
+    if (timedOut) return PanelUpdate::Failed;
+    if (!refreshMs) {
+        Serial.println("EPD: no BUSY pulse on full refresh; check P5 BUSY and panel model.");
+        return PanelUpdate::Failed;
+    }
+    ++completedRefreshes;
+    return clean ? PanelUpdate::Cleared : PanelUpdate::Done;
 }
