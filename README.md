@@ -2,6 +2,8 @@
 
 **개발·배포 브랜치는 `dev`다.** [최종 STM32 DFU](firmware/SAVE_v6_tracking.dfu) · [Windows PowerShell용 Arduino CLI 명령](esp32/README.md#windows-powershell에서-arduino-cli-사용하기) · [두 보드 결선 사진과 핀 표](docs/하드웨어_연결.md)
 
+[최종 코드의 모듈·핀·UART·인터럽트 정리표](docs/modules-and-technologies.md)
+
 STM32를 메인 제어기로, ESP32-L을 e-Ink 표시 전용으로 사용하는 기존 SAVE 프로젝트를 이어서 진행한다. 작업 기준은 루트의 [`stm32/`](stm32/), [`esp32/`](esp32/), [`docs/`](docs/)다.
 
 STM32는 S1~S4를 순서대로 읽고 서로 다른 복도에서 감지한 5 × 5 cm 표적을 최대 네 개까지 UART로 보낸다. 센서 하나가 두 표적을 동시에 보는 경우에는 하나의 반사만 읽힌다. ESP32-L은 각 위치를 검은 점과 cm 좌표로 표시하고, 출발 구역을 벗어나면 START를 지운다. 위치를 잃으면 점을 숨기고 마지막 좌표를 표시한다. 위험구역 1의 S2 경보는 연속음이다. 위험구역 2의 ROOM S5는 가까운 물체를 감지하는 동안 세 번의 짧은 소리를 반복한다.
