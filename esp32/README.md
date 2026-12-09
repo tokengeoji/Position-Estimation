@@ -4,6 +4,12 @@
 
 [하드웨어·소프트웨어 버전 기준 및 실제 확인/미확인 항목](../docs/esp32-eink-versions.md) · 제조사 라이브러리 **ESP32epdx 1.0.9**, 고정 커밋은 아래 제조사 예제 적용 내역 참고.
 
+## 바로 실행 (Arduino IDE, CLI 없이)
+
+[ESP32 전용 ZIP 다운로드](SAVE_v6_ESP32_ArduinoIDE.zip). 전체 압축 해제 후 Arduino IDE에서 `ControlRoom/ControlRoom.ino`를 연다. 최초 한 번 ESP32 보드 패키지 3.3.12를 설치하고 **ESP32 Dev Module** 및 연결된 포트를 선택한 뒤 **Verify → Upload**를 누른다. 별도 Arduino CLI·PowerShell 스크립트·라이브러리 설치는 필요 없다.
+
+[STM32와 ESP32 전체 실행 순서](../README.md#바로-실행하기-stm32--esp32). 아래는 기존 상세 개발 및 진단 안내다.
+
 ## 결선
 
 ESP32-L의 부품 면이 보이도록 USB-C 단자를 위로 둔다. **커넥터 P6**는 오른쪽 빨간 버튼 바로 아래의 긴 노란 10구 소켓이다. **커넥터 P9**는 왼쪽의 작은 3구 소켓 아래에 있는 노란 8구 소켓이며, 이번 UART 배선에서는 비워 둔다. [실물 소켓 사진](../docs/esp32-connectors.png)
