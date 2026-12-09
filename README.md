@@ -1,6 +1,6 @@
 # SAVE · 위험구역 작업자 추적 관제실 v6
 
-**개발·배포 브랜치는 `dev`다.** [최종 STM32 DFU](firmware/SAVE_v6_tracking.dfu) · [Windows PowerShell용 Arduino CLI 명령](esp32/README.md#windows-powershell에서-arduino-cli-사용하기) · [두 보드 결선 사진과 핀 표](docs/하드웨어_연결.md)
+**최종 코드 및 배포 파일은 `main` 브랜치에서 제공한다.** [최종 STM32 DFU](firmware/SAVE_v6_tracking.dfu) · [Windows PowerShell용 Arduino CLI 명령](esp32/README.md#windows-powershell에서-arduino-cli-사용하기) · [두 보드 결선 사진과 핀 표](docs/하드웨어_연결.md)
 
 [최종 코드의 모듈·핀·UART·인터럽트 정리표](docs/modules-and-technologies.md)
 
