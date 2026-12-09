@@ -4,3 +4,7 @@ stm32/** text=auto eol=crlf
 stm32/*.md text eol=lf
 *.png binary
 *.dfu binary
+
+# Preserve the exact bytes of archived project attachments and page exports.
+docs/notion-archive/assets/** -text
+docs/notion-archive/original-pages/** -text

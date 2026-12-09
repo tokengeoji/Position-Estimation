@@ -1,0 +1,72 @@
+Here is the result of "fetch" for the Page with URL https://app.notion.com/p/4253c6661b7d8149a666e968a2ce0bc0 as of 2026-12-02T04:31:44.081Z:
+<page url="https://app.notion.com/p/4253c6661b7d8149a666e968a2ce0bc0">
+<ancestor-path>
+<parent-page url="https://app.notion.com/p/41c3c6661b7d80efaa3ccc5070e2c17c" title="마프"/>
+</ancestor-path>
+<properties>
+{"title":"서보 회전식 초음파 탐지기"}
+</properties>
+<iconMetadata>null</iconMetadata>
+<content>
+<callout icon="🗂️" color="gray_bg">
+보관된 대안 주제 · <date start="2026-11-27" />
+
+현재는 <mention url="https://app.notion.com/p/41c3c6661b7d80efaa3ccc5070e2c17c">마프</mention>를 다시 진행한다. 이 페이지의 초음파 탐지기 코드·배선도·설명은 대안 주제로 보관한다.
+</callout>
+
+SG90 서보 위에 HC-SR04P 초음파 센서를 고정한다. STM32가 센서를 좌우로 돌리면서 거리를 재고, 물체를 감지하면 부저를 울린다. ESP32-L은 STM32에서 수신한 최근 감지 각도와 거리를 흑백 e-Ink에 표시한다.
+
+## 코드와 배선도
+
+[GitHub 프로젝트 폴더](https://github.com/tokengeoji/mcu/tree/dev/ultrasonic-scan) · [STM32 감지·모터 설정](https://github.com/tokengeoji/mcu/blob/dev/ultrasonic-scan/stm32/scan_config.h) · [ESP32 화면 코드](https://github.com/tokengeoji/mcu/tree/dev/ultrasonic-scan/esp32/ScanDisplay)
+
+키패드 조작과 PC 매핑을 지원하는 스캐너 버전은 [키패드·PC 매핑 스캐너 보관본](https://github.com/tokengeoji/mcu/tree/dev/archive/keypad-scanner)에 있다.
+
+<file source="notion-file-block://4253c666-1b7d-81b4-a6ba-fde3d35a8453/6fa86ba4-e353-49ed-8c90-fa677fcac66d?space_id=2143c666-1b7d-814b-844d-0003f97fb09e&name=%EC%B4%88%EC%9D%8C%ED%8C%8C_%EC%8A%A4%EC%BA%90%EB%84%88_%EC%BD%94%EB%93%9C%EC%99%80_%EB%B0%B0%EC%84%A0%EB%8F%84.zip">
+전체 코드와 배선도 ZIP
+</file>
+
+<pdf source="notion-file-block://4253c666-1b7d-81a8-acfc-f6d6dcb19fbb/b82e4655-5284-4e26-8219-f289fa6e69e2?space_id=2143c666-1b7d-814b-844d-0003f97fb09e&name=%EC%B4%88%EC%9D%8C%ED%8C%8C_%EC%8A%A4%EC%BA%90%EB%84%88_%EB%B0%B0%EC%84%A0%EB%8F%84.pdf">
+배선도 2쪽 · STM32와 주변 모듈 / ESP32-L과 전자종이
+</pdf>
+
+## 동작 기준
+
+| 항목 | 기본 동작 |
+| --- | --- |
+| 좌우 스캔 | 정면 90°에서 시작해 60\~120°를 5°씩 왕복한다. 각도는 서보에 보낸 명령값이다. |
+| 감지와 부저 | 300 mm 이내에서 감지하고 부저를 울린다. 350 mm 이상이거나 유효한 반사가 없으면 해제한다. |
+| 결과 표시 | ESP32-L이 최근 감지 각도·거리·수신 시각을 Seeed T075A04 800×480 흑백 패널에 표시한다. 화면이 갱신되는 동안 STM32는 계속 스캔한다. |
+
+## 주요 배선
+
+| STM32 | 연결 대상 | 방향 |
+| --- | --- | --- |
+| PC8 | HC-SR04P TRIG | 센서로 트리거 출력 |
+| PA0 | HC-SR04P ECHO | STM32로 3.3 V 반사 펄스 입력 |
+| PA8 | SG90 신호선 | 서보 위치 PWM 출력 |
+| PA6 | 키트 PIEZO 입력 | 감지음 PWM 출력 |
+| PB10 | ESP32-L P6-9, SDA/GPIO21 | STM32 TX → ESP32 RX, 115200 8N1 |
+| GND | 센서·서보 전원 GND·ESP32-L P6-7 | 공통 접지 |
+
+센서는 서보 혼에 고정하고 선에 회전 여유를 둔다. 서보는 제품 정격에 맞는 별도 전원으로 구동한다. 센서의 ECHO 전압을 확인하고, ESP32-L은 자체 USB로 전원을 공급한다. 전자종이는 ESP32-L P5 → DESPI-C02 P2 → 패널 리본 순으로 연결한다.
+
+## 보드에 올리기
+
+1. ZIP 전체를 풀고 STM32 쪽 <code>stm32/SweepScan.eww</code>를 IAR에서 연다. <code>EMB_FLASH</code>로 빌드하고 생성된 HEX를 DFU로 변환해 키트에 전송한다.
+2. 혼 정렬 시 <code>stm32/scan_config.h</code>에서 <code>CENTER_ONLY=1</code>로 빌드해 90°에 고정한다. 전원을 끄고 센서를 정면에 장착한다. 스캔용 펌웨어는 <code>CENTER_ONLY=0</code>으로 돌려 다시 빌드하고 올린다.
+3. ESP32에는 Arduino-ESP32 3.3.12를 설치한다. 아래 명령을 프로젝트 폴더의 PowerShell에서 실행하고, 출력된 <code>ScanDisplay.ino</code>를 Arduino IDE에서 연다. 보드는 <code>ESP32 Dev Module</code>, 포트는 ESP32-L의 CH340을 선택한다.
+
+```powershell
+.\esp32\build.ps1 -PrepareIde
+```
+
+## 확인한 범위와 첫 실물 시험
+
+STM32 소스의 Cortex-M3 대상 구문·타입과 IAR 프로젝트 경로, 두 펌웨어의 UART 데이터 형식을 확인했다. IAR 최종 링크, ESP32 컴파일과 실물 통합 구동은 아직 확인 전이다.
+
+- [ ] 센서를 설치한 상태에서 60\~120° 왕복 시 배선이 당겨지지 않는지 확인한다.
+- [ ] 정면 약 20 cm에 평평한 물체를 놓고, 센서가 그 방향을 볼 때 부저가 울리는지 확인한다.
+- [ ] e-Ink에서 마지막 감지 각도와 거리를 확인하고, 화면 갱신 중에도 스캔이 계속되는지 확인한다.
+</content>
+</page>

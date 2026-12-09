@@ -1,0 +1,100 @@
+Here is the result of "fetch" for the Page with URL https://app.notion.com/p/41c3c6661b7d80efaa3ccc5070e2c17c as of 2026-12-08T06:57:41.935Z:
+<page url="https://app.notion.com/p/41c3c6661b7d80efaa3ccc5070e2c17c">
+<ancestor-path></ancestor-path>
+<properties>
+{"title":"마프"}
+</properties>
+<iconMetadata>null</iconMetadata>
+<content>
+## SAVE · 위험구역 작업자 추적 관제실 v6
+
+2026-12-02 최종 파일
+
+<file source="notion-file-block://42a3c666-1b7d-803a-b942-c243f8cf2058/82f8c290-6d1b-402f-beb6-c6ec2fc4937c?space_id=2143c666-1b7d-814b-844d-0003f97fb09e&name=MCU_SAVE_v6_Final_GitHub.zip" />
+
+<date start="2026-11-27" /> 기존 SAVE 프로젝트를 다시 진행한다. 아래의 v6 지도, 제작·배선 자료와 진행 현황을 현재 작업 기준으로 사용한다.
+
+<date start="2026-11-25" /> 2조 위험구역 작업자 추적 관제실. <b>제작 기준: v6 (55 × 40 cm, 외벽 여백 0, 중앙 폐쇄). 화면: Seeed T075A04 흑백판.</b>
+
+## e-Ink 표시 지도 · v6
+
+<embed source="notion-file-block://4233c666-1b7d-81fc-b1d4-cb01f668b3d7/e66f3b2e-4c44-45ca-b2b9-db8b17fb46f3?space_id=2143c666-1b7d-814b-844d-0003f97fb09e&name=epaper-map-v6.html">
+800×480 흑백 화면 · 최종 모형 평면도
+</embed>
+
+## 진행 현황
+
+<b>팀 펌웨어 ZIP · 12월 2일</b> — <code>dev</code>에 [팀 제출 ZIP](https://github.com/tokengeoji/mcu/blob/7ab131d72b522b425b15b9a4f9f800c2d3de0918/mcu-github-upload.zip)이 추가됐다. 루트의 STM32·ESP32 소스와 배포용 DFU는 이전과 같다. 위키의 S1\~S4 단독 시험은 계속 루트 펌웨어 기준이다. ZIP 내부 버전은 복도별 표적을 최대 네 개까지 보내고 e-Ink에 cm 좌표를 표시한다. 팀 기록에 따르면 빈 복도에서 S3가 164 mm를 읽었을 때 표시된 표적은 0개였다. S5는 8\~10 cm 앞 표적에서 <code>NO_RISE</code>였고 센서·배선 교차 시험이 남아 있다. [병합 내역](https://github.com/tokengeoji/mcu/commit/7ab131d72b522b425b15b9a4f9f800c2d3de0918)
+
+<b>현재 실물 시험 범위</b> · S1\~S4로 PC 없이 위치를 표시한다. 위쪽 복도의 S1 앞면과 표적의 가까운 면 사이를 10.5 cm에서 15.5 cm로 늘리면 설계상 X는 약 400 mm에서 350 mm로 줄고 Y는 90 mm를 유지한다. e-Ink의 검은 점이 왼쪽으로 이동하는지 확인하는 단계다. 실물 결과는 미확인이다. [최신 시험 절차와 배선 기록](https://github.com/tokengeoji/mcu/commit/16479f3441bff4a26e22fb44bd7f47836055205a)
+
+SAVE v6의 펌웨어·배선 가이드와 이후 변경은 <code>dev</code> 브랜치에서 배포한다. [배선 및 펌웨어 배포 커밋](https://github.com/tokengeoji/mcu/commit/bb189c535567401268d55288e5bd9e45e449ce6a).
+
+v6 제작도의 센서 위치와 5 × 5 cm 표적을 기준으로 STM32가 네 복도와 세 코너의 좌표를 계산한다. ESP32는 첫 유효 좌표를 받으면 자동으로 검은 점을 표시한다. 위치가 끊기면 점을 지우고 마지막 좌표를 LAST SEEN으로 표시한다. 위험구역은 파선, 매우 위험한 지점은 짧은 점선, 출발점은 이중 원이다. 마지막 복도는 위쪽 목적지로 향한다. [지도 변경 기록](https://github.com/tokengeoji/mcu/blob/dev/docs/epaper-map-v6.md).
+
+| 항목 | 상태 |
+| --- | --- |
+| 최종 모형 설계 | v6 확정, 기하 검산 48/48 |
+| e-Ink 흑백 구동 | 이전 지도에서 실물 선명도·재부팅 유지 확인 |
+| v6 위치 추적 | STM32 SPL C IAR 빌드 오류·경고 0건, ESP32 CLI·IDE용 스케치 빌드 통과. PC에서 네 복도·세 코너·S5 경보·UART 수신 확인 |
+| 남은 실물 시험 | 현재 S1\~S4와 두 보드 사이의 UART를 연결해 PC 없이 검은 점의 이동·소실을 확인한다. S5와 문 서보는 미사용이며 향후 장착 후 별도 시험한다. |
+
+<date start="2026-12-02" /> STM32에는 [위치 추적 DFU](https://github.com/tokengeoji/mcu/raw/d7c6b500771f1486c3243201e87e3020f2615e53/firmware/SAVE_v6_tracking.dfu), ESP32에는 [ControlRoom](https://github.com/tokengeoji/mcu/tree/d7c6b500771f1486c3243201e87e3020f2615e53/esp32)을 올린다. S1 앞 약 105 mm에 5 × 5 cm 표적을 두면 도면상 중심 좌표는 (400, 90) mm다. 키트 UART 9600에서 <code>RAW</code>, ESP32 USB 115200에서 <code>?</code>로 확인한다. [추적 펌웨어 커밋](https://github.com/tokengeoji/mcu/commit/d7c6b500771f1486c3243201e87e3020f2615e53)
+
+[최신 TODO.md](https://github.com/tokengeoji/mcu/blob/dev/TODO.md) · [진행현황](https://github.com/tokengeoji/mcu/blob/dev/docs/%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8_%EC%A7%84%ED%96%89%ED%98%84%ED%99%A9.md) · [최신 소스 ZIP](https://github.com/tokengeoji/mcu/archive/refs/heads/dev.zip)
+
+<file source="notion-file-block://42a3c666-1b7d-8178-b111-d5c62b31440e/b41b5aac-2d57-42b7-8ed0-9eb47209fe2a?space_id=2143c666-1b7d-814b-844d-0003f97fb09e&name=%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8_%EC%A7%84%ED%96%89%ED%98%84%ED%99%A9.md">
+SAVE v6 위치 추적 빌드·검증 현황
+</file>
+
+## (발표 추가 사항 12.08) 왜 3색용 드라이버에서 흑백으로 교체한 것이 잔상이 사라졌을 거냐고 물어보면 뭐라고 답해야함?
+
+처음에는 흑백 패널에 3색용 구동 코드를 사용했고, 그때 이전 화면이 제대로 지워지지 않았습니다.
+
+이후 패널에 맞는 흑백용 구동 코드로 바꾸고 화면 전체를 흰색으로 지운 뒤 지도를 다시 그렸습니다. 고정 지도 시험에서 이전 글자가 사라진 것을 확인했습니다.
+
+## \*“드라이버 교체만으로 해결된 건가요?”\*\*라고 물으시면, “드라이버 교체와 전체 갱신을 함께 적용해서 두 조치의 효과를 따로 측정하지는 않았습니다”라고 답하면 정확해.
+
+즉, 네가 말한 16.4\~50 cm가 S3에서 표적 앞면까지의 거리라면, 그 구간의 측정값은 전부 S3 위치 계산에서 제외돼. 다른 센서가 표적을 잡으면 지도에 표시될 수 있지만, 그림 속 가로 복도 전체를 다른 센서가 대신 감지한다고 볼 근거는 없어.
+
+교수님께는 \*\*“빈 복도에서 16.4 cm 반사가 표적으로 잡힐 수 있어, S3의 위치 계산 범위를 15 cm 미만으로 제한했습니다. 그 시험에서는 오검출을 막았고, 그보다 먼 실제 표적을 놓칠 수 있다는 한계가 생겼습니다”\*\*라고 설명하면 정확해.<br />\< 이거는 정확하지 않아, 수요일에 실제로 16.4cm 이상 구간에서 탐지가 되는지 확인해봐야 할 듯
+
+---
+
+## 제작·배선 및 개발 자료
+
+<page url="https://app.notion.com/p/41c3c6661b7d8057829bcc4c3609d155">
+사진
+</page>
+
+<page url="https://app.notion.com/p/41c3c6661b7d81f7bac0cc440d400086">
+센서·보드 핀 연결과 하드웨어 배치
+</page>
+
+[최종 v6 제작도](https://github.com/tokengeoji/mcu/blob/dev/docs/foam-v6.md) · [ESP32 빌드·업로드](https://github.com/tokengeoji/mcu/tree/dev/esp32) · [하드웨어 버전 명세](https://github.com/tokengeoji/mcu/blob/dev/docs/esp32-eink-versions.md)
+
+<toggle heading="h3">
+조립·결선 참고 가이드
+
+센서 전원과 헤더 위치, 두 보드 업로드, S1 거리로 검은 위치 점을 확인하는 순서다. 모형 제작 치수는 위의 v6 평면도를 사용한다.
+
+<embed source="notion-file-block://42a3c666-1b7d-8109-a840-fba86062b856/d63b0c1f-051d-43cb-ab6a-74e767d7faf4?space_id=2143c666-1b7d-814b-844d-0003f97fb09e&name=2%EC%A1%B0_%EC%9C%84%ED%97%98%EA%B5%AC%EC%97%AD_%EA%B4%80%EC%A0%9C%EC%8B%A4_%ED%9D%90%EB%A6%84_%EB%B0%B0%EC%84%A0%EA%B3%84%ED%9A%8D.html">
+흐름과 배선계획 · 센서, S5 경보와 자동 위치 추적
+</embed>
+
+<embed source="notion-file-block://42a3c666-1b7d-81b2-98e6-ed20afee37f6/e3f8c4ed-2a55-4e7f-9e99-40c7c98978a6?space_id=2143c666-1b7d-814b-844d-0003f97fb09e&name=%EC%B2%98%EC%9D%8C%EB%B6%80%ED%84%B0_%EB%94%B0%EB%9D%BC%ED%95%98%EA%B8%B0.html">
+처음부터 따라 하기 · SAVE 위치 추적 DFU와 ControlRoom 업로드
+</embed>
+</toggle>
+
+이전 모형 도면과 삼색 시험은 GitHub 변경 이력에 보존한다. [이전 흑백 실물 검증본(복구용)](https://github.com/tokengeoji/mcu/tree/epaper-monochrome-v1) · [v6 지도 변경 커밋](https://github.com/tokengeoji/mcu/commit/30c8e7e7654a11f0a6ca7b38d1ab7d4d0241310f).
+
+## 보관 · 서보 회전식 초음파 탐지기
+
+주제 전환 때 작성한 초음파 탐지기 코드·배선도·설명은 보관한다. 현재 진행 주제는 위의 SAVE 프로젝트다.
+
+<page url="https://app.notion.com/p/4253c6661b7d8149a666e968a2ce0bc0">
+서보 회전식 초음파 탐지기
+</page>
+</content>
+</page>

@@ -34,7 +34,7 @@
 
 [고정 라이브러리 메타데이터](https://github.com/gooddisplayshare/ESP32epdx/blob/d5ed3b777bedb9b407ccff09dc810a9248eb7926/library.properties) · [고정 패널 예제](https://github.com/gooddisplayshare/ESP32epdx/tree/d5ed3b777bedb9b407ccff09dc810a9248eb7926/examples/2-Colors%20%28BW%29/7.5/GDEY075T7) · [Espressif 3.3.12](https://github.com/espressif/arduino-esp32/releases/tag/3.3.12) · [프로젝트 빌드 스크립트](../esp32/build.ps1)
 
-빌드 스크립트가 고정 커밋에서 Good Display의 GDEY075T7 흑백 드라이버와 SPI·GUI·글꼴을 준비한다. SPI는 4 MHz, 고정 화면 버퍼는 흑백 이미지 48,000바이트와 직전 프레임 48,000바이트다. 부분 갱신 시 변경 창에 맞는 임시 버퍼를 추가로 쓴다. 전원 차단 명령 뒤 100 ms를 기다리고 BUSY 해제를 확인한 후 절전한다. BUSY 대기 한도는 30초다. 코어 버전은 빌드 전에 설치 목록에서 확인한다.
+빌드 스크립트가 고정 커밋에서 Good Display의 GDEY075T7 흑백 드라이버와 SPI·GUI·글꼴을 준비한다. SPI는 4 MHz, 현재 화면은 48,000바이트 흑백 프레임을 전체 갱신으로 전송한다. 과거 부분 갱신 방식과 그 시험 기록은 현재 표시 방식과 구분한다. 전원 차단 명령 뒤 100 ms를 기다리고 BUSY 해제를 확인한 후 절전한다. BUSY 대기 한도는 30초다. 코어 버전은 빌드 전에 설치 목록에서 확인한다.
 
 ### 새 PC 준비 및 확인
 

@@ -2,7 +2,7 @@
 
 STM32는 서보 위의 HC-SR04P를 정면에 두고 대기한다. 모형에 센서를 고정하고 **실습판 키패드 1(K1)·2(K2)·3(K3)** 중 해당 키를 누르면 서보가 한 번 좌우를 탐색한다. PC에는 각도별 반사점이 실시간으로 쌓인다. 스캔 중 **30 cm 이내**에서 반사를 받으면 피에조가 울리고 **35 cm 이상**이거나 무응답이면 멎는다. 한 번의 탐색이 끝나면 서보가 정면으로 돌아오고 피에조가 멎는다.
 
-[90° 정렬용 DFU 다운로드](https://github.com/tokengeoji/mcu/raw/refs/heads/dev/archive/keypad-scanner/firmware/SweepCenter.dfu) · [스캔용 DFU 다운로드](https://github.com/tokengeoji/mcu/raw/refs/heads/dev/archive/keypad-scanner/firmware/SweepScan.dfu) · [IAR 프로젝트](stm32/SweepScan.eww) · [팀 노션의 설계 원문](https://app.notion.com/p/4253c6661b7d8149a666e968a2ce0bc0)
+[90° 정렬용 DFU 다운로드](https://github.com/tokengeoji/mcu/raw/refs/heads/main/archive/keypad-scanner/firmware/SweepCenter.dfu) · [스캔용 DFU 다운로드](https://github.com/tokengeoji/mcu/raw/refs/heads/main/archive/keypad-scanner/firmware/SweepScan.dfu) · [IAR 프로젝트](stm32/SweepScan.eww) · [보존한 설계 원문](../../docs/notion-archive/original-pages/scanner.txt)
 
 ## PC에서 실시간 지도 보기
 
