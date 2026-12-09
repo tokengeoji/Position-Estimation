@@ -56,7 +56,7 @@ ESP32-L 위쪽 USB-C와 PC의 USB 포트를 **데이터 케이블**로 연결하
 아래 코드 블록을 순서대로 같은 PowerShell 창에 붙여 넣는다. 명령은 저장소 루트에서 실행한다. 처음 내려받는 PC에서 Git을 사용할 수 있으면 다음 두 줄을 실행한다. 저장소나 압축을 푼 폴더가 이미 있다면 `README.md`, `esp32`, `stm32`가 함께 있는 폴더에서 PowerShell을 연다.
 
 ```powershell
-git clone --branch dev --single-branch https://github.com/tokengeoji/mcu.git
+git clone --branch main --single-branch https://github.com/tokengeoji/mcu.git
 Set-Location .\mcu
 ```
 
