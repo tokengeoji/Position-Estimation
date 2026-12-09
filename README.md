@@ -18,7 +18,49 @@ STM32는 S1~S4를 순서대로 읽고 서로 다른 복도에서 감지한 5 × 
 
 **전자종이 확정본**은 사용자가 실물에서 깨끗하고 선명한 표시를 확인한 7.5인치 흑백 버전이다. [화면·실물 로그](docs/epaper-monochrome-fix.md) · [부품·라이브러리·빌드 버전](docs/esp32-eink-versions.md)
 
-## 빌드와 초기 설정
+## 바로 실행하기 (STM32 + ESP32)
+
+### 1. STM32 실행 (IAR / DfuSe)
+
+**최종 펌웨어 그대로 사용 — IAR에서 다시 빌드할 필요 없음.**
+
+1. [SAVE_v6_tracking.dfu 다운로드](firmware/SAVE_v6_tracking.dfu).
+2. STM32 키트 USB를 PC에 연결한다. MCU Power를 끄고 PROG 버튼을 누른 채 MCU Power를 켠 뒤 PROG 버튼을 놓는다.
+3. DfuSe Demonstration에서 **Choose → SAVE_v6_tracking.dfu → Upgrade → Yes**를 누른다.
+4. `Upgrade successful` 확인 후 **RESET** 버튼을 누르면 실행된다.
+
+**소스를 수정한 경우에만 다시 빌드:** 저장소 전체 압축 해제 → IAR에서 `stm32/Getting_start.eww` 열기 → `EMB_FLASH` 선택 → **Project → Rebuild All** → DFU File Manager에서 `stm32/EMB_FLASH/Exe/Getting_start.hex`를 DFU로 변환 → 위 방법으로 업로드.
+
+### 2. ESP32 실행 (Arduino IDE, CLI 없이)
+
+**[ESP32 전용 Arduino IDE ZIP 다운로드](esp32/SAVE_v6_ESP32_ArduinoIDE.zip)** — 최종 스케치와 흑백 E-Ink 드라이버, 라이브러리, 공통 좌표 설정 포함.
+
+1. ZIP 전체를 압축 해제한다. `ControlRoom` 폴더와 내부 파일 구조를 유지한다.
+2. Arduino IDE 2에서 최초 한 번 **File → Preferences → Additional boards manager URLs**에 다음 주소를 추가한다.
+
+   ```text
+   https://espressif.github.io/arduino-esp32/package_esp32_index.json
+   ```
+
+3. **Boards Manager → esp32 by Espressif Systems → 3.3.12**를 설치한다.
+4. **File → Open → ControlRoom/ControlRoom.ino**를 연다.
+5. **Tools → Board → esp32 → ESP32 Dev Module** 및 연결된 ESP32-L 포트를 선택한다.
+6. **Verify(✓) → Upload(→)**. 업로드 후 자동 재시작한다.
+
+Arduino CLI, PowerShell 스크립트, 별도의 ESP32epdx 라이브러리 설치는 필요 없다.
+
+### 3. 두 보드 실행
+
+1. 전원을 끈 상태에서 [기존 배선도](docs/하드웨어_연결.md)대로 연결한다.
+2. ESP32-L에 전원을 공급하고 STM32의 RESET을 누른다.
+3. 복도에 표적을 놓으면 첫 유효 좌표 수신 후 자동으로 추적 모드로 전환한다.
+4. 필요할 때만 Arduino IDE Serial Monitor(115200 baud)에서 `U`(추적), `?`(상태), `C`(화면 지우기 후 다시 표시)를 사용한다.
+
+CLI 사용 시 저장소 전체를 받은 뒤 `./esp32/build.ps1 -UploadPort COM번호`로 빌드·업로드할 수 있다. [CLI 상세 실행 방법](esp32/README.md#windows-powershell에서-arduino-cli-사용하기).
+
+배포 ZIP은 `f35b93605c0f`의 소스 및 공통 설정과 고정 제조사 드라이버에 기존 `build.ps1 -PrepareIde`의 통합 수정을 적용한 것이다. 이번 ZIP 자체는 새로 컴파일·실물 시험하지 않았다.
+
+## 빌드와 초기 설정 (상세)
 
 다른 Windows PC에서는 프로젝트 전체를 새 폴더에 내려받아 압축을 푼 뒤 `stm32/Getting_start.eww`를 연다. 저장소의 `.gitattributes`가 STM32의 C·헤더·어셈블리·IAR 설정 파일을 Windows 개행(CRLF)으로 지정한다. 이전 소스 ZIP을 풀어 사용하던 경우 새 폴더에서 시작하고, 보정한 `site_profile.h` 값이 있으면 옮긴다. STM32는 수업용 IAR EWARM, ESP32는 Arduino IDE 2와 Espressif의 esp32 보드 패키지 3.3.12을 사용한다. [IAR 편집기 개행 설정](https://docs.iar.com/ewarm/10.1x/en/ide-project-management-and-building/the-development-environment/reference-information-on-the-ide/editor-options.html) · [Git 개행 설정](https://git-scm.com/docs/gitattributes#_eol)
 
